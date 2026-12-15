@@ -1,0 +1,14 @@
+.env
+server/api
+web/qr.jpg
+.DS_Store
+__pycache__/
+
+.env.*
+!.env.example
+backups/
+*.sql.gz
+*.cnf
+
+.env.init.*
+.env.release.*

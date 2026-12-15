@@ -1,0 +1,13 @@
+.git
+.env
+server/api
+
+.env.*
+!.env.example
+**/__pycache__
+*.sql.gz
+backups/
+*.cnf
+
+.env.init.*
+.env.release.*
