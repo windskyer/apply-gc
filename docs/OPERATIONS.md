@@ -1,6 +1,6 @@
 # 运维手册
 
-以下命令在 `/opt/apply-gc` 执行，默认 `.env` 已记录当前实际 `APP_VERSION`。公网域名、账号、路径均需替换为自己的值。
+以下命令在 `/opt/apply-gc` 执行，默认 `.env` 已记录当前实际 `APP_VERSION`。公网域名为 `gc.flftuu.com`，账号和路径按实际部署环境填写。
 
 ## 日常检查
 

@@ -105,6 +105,21 @@ printf 'CREATE TABLE demo(id INT);\\n'
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("APP_VERSION=v0.2.0", (self.root / ".env").read_text())
 
+    def test_db_init_requires_private_files(self):
+        result = self.run_script("db-init.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "calls").exists())
+
+    def test_db_init_reads_private_sql_without_exposing_password(self):
+        (self.root / ".mysql-admin.cnf").write_text("[client]\npassword=admin-secret\n")
+        (self.root / ".mysql-init.sql").write_text("CREATE DATABASE applygc; -- test-secret\n")
+        self.executable("mysql", "#!/bin/sh\ncat > \"$CALL_LOG\"\n".replace('\"', '"'))
+        result = self.run_script("db-init.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("CREATE DATABASE applygc", (self.root / "calls").read_text())
+        self.assertNotIn("admin-secret", result.stdout + result.stderr)
+        self.assertNotIn("test-secret", result.stdout + result.stderr)
+
     def test_backup_success_and_failure_cleanup(self):
         options = self.root / "mysql.cnf"
         options.write_text("[client]\n")

@@ -1,20 +1,19 @@
 # 生产部署流程
 
-本流程面向与 novel-tts 同一台 Linux 服务器，使用现有 MySQL、Telegram Bot 和通知会话。本项目没有独立数据库容器。部署文件已经准备好，执行生产命令前需替换域名、密码和路径。
+本流程面向与 novel-tts 同一台 Linux 服务器，使用现有 MySQL、Telegram Bot 和通知会话。本项目没有独立数据库容器。部署文件已经准备好，域名已设置为 `gc.flftuu.com`，执行命令前确认服务器路径和私密配置已就绪。
 
 ## 1. 准备服务器
 
-需要 Docker Engine、Compose v2、Make、Nginx、Certbot、curl、OpenSSL，以及备份用的 MySQL 8 客户端（`mysql`、`mysqldump`）。确认命令可用：
+需要 Docker Engine、Compose v2、Make、现有 Nginx / FRP、curl、OpenSSL，以及备份用的 MySQL 8 客户端（`mysql`、`mysqldump`）。确认命令可用：
 
 ```sh
 docker compose version
 docker info
 nginx -v
-certbot --version
 mysql --version
 ```
 
-准备域名 A / AAAA 解析指向服务器。若没有 IPv6 服务，不配置 AAAA。Nginx 模板默认仅监听 IPv4；使用 IPv6 时同步增加对应 listen。公网开放 80、443 和你实际使用的 SSH 端口，MySQL 3306 和应用 8080 保持内部访问。确认 8080 未被已有服务占用，冲突时按配置文档同步修改端口。
+将 `gc.flftuu.com` 的 A / AAAA 解析指向服务器。若没有 IPv6 服务，不配置 AAAA。公网接入沿用现有 Nginx / FRP 拓扑，MySQL 3306 和应用 8080 保持内部访问。确认 8080 未被已有服务占用，冲突时按配置文档同步修改端口。
 
 将源码放到 `/opt/apply-gc`（后续命令假定此路径），使用有权访问 Docker 的部署账号。保留每次部署的源码提交 / 压缩包版本；项目尚未建立 Git 仓库时也应保存可追溯的版本。
 
@@ -76,35 +75,50 @@ GC_CALLBACK_SECRET=与礼品卡应用相同的独立随机值
 
 不要给礼品卡应用注册 Webhook。Bot 唯一 Webhook 继续由 novel-tts 持有。服务器需要能向 `api.telegram.org:443` 发起连接，两服务时间保持同步。
 
-## 6. 配置 HTTPS
+## 6. 配置 Nginx 与 FRP
 
-以下步骤假设 Nginx 已运行，`/etc/nginx/conf.d/*.conf` 被包含在 `http` 上下文中。模板域名 `gift.example.com` 必须全部替换为实际域名；如果使用站点管理工具，应放到该工具指定的配置位置，避免同名 server 冲突。
+沿用已有 `tts.conf` 的接入方式，不另起 443 监听或单独申请证书：
 
-首次签发证书，先安装只提供 ACME 验证的 HTTP 模板：
-
-```sh
-sudo mkdir -p /var/www/acme /etc/nginx/snippets
-sudo cp deploy/nginx/http.conf.example /etc/nginx/conf.d/apply-gc.conf
-# 编辑 server_name，设置实际域名。
-sudo nginx -t
-sudo systemctl reload nginx
-sudo certbot certonly --webroot -w /var/www/acme -d gift.example.com
+```text
+现有公网入口 → Nginx 127.0.0.1:9443（gc.flftuu.com）
+             → frps:8080 → 应用机器 127.0.0.1:8080
 ```
 
-证书申请成功后安装 HTTPS 配置：
+完整配置为 [`deploy/nginx/gc.conf`](../deploy/nginx/gc.conf)，直接放入与 `tts.conf` 相同的 `/data/web_blog/nginx/conf/` 目录。`production.conf.example` 是该文件的兼容链接，不要重复安装两份。配置不依赖 snippets。
 
-```sh
-sudo cp deploy/nginx/proxy.conf.example /etc/nginx/snippets/apply-gc-proxy.conf
-sudo cp deploy/nginx/production.conf.example /etc/nginx/conf.d/apply-gc.conf
-# 编辑全部域名及证书路径，端口需与 LISTEN_ADDR 一致。
-sudo nginx -t
-sudo systemctl reload nginx
-sudo certbot renew --dry-run
+1. 在现有 FRP 配置中，为礼品卡增加独立转发，确保 `frps:8080` 可以到达应用；不要覆盖小说已有的 8000 / 3000 端口转发。FRP 客户端示意（仅为新增代理项，合并进已有客户端配置）：
+
+```toml
+[[proxies]]
+name = "apply-gc"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 8080
+remotePort = 8080
 ```
 
-确认服务器已有证书自动续期任务，并在续期成功后 reload Nginx；可在 `/etc/letsencrypt/renewal-hooks/deploy/` 放置可执行脚本运行 `nginx -t && systemctl reload nginx`。已有统一证书系统时使用它管理证书，不重复创建续期任务。
+如果已有相同 remotePort，需选择空闲端口并同步修改 `gc.conf` 的 upstream。frps 的 8080 只应供 Nginx 所在网络访问，不开放为绕过 Nginx 的公网业务入口。
 
-模板屏蔽公网管理入口、内部回调及健康接口。不要为了让 TG 转发可用而开放 `/internal/`，转发使用 localhost。
+2. 确认证书 `/etc/letsencrypt/live/flftuu.com/` 覆盖 `gc.flftuu.com`（例如包含 `*.flftuu.com` 的证书），并已挂载进 Nginx 容器。仅凭证书目录名不能判断域名覆盖范围。证书续期继续使用现有管理流程。
+3. 确认现有公网入口允许 `gc.flftuu.com` 到达 9443，DNS 指向现有入口。应用只有一个 Go upstream，前台与 API 都走 `gc_backend`。
+4. 复制文件（从应用源码目录执行，若不在同机请安全传输该文件）：
+
+```sh
+cp deploy/nginx/gc.conf /data/web_blog/nginx/conf/gc.conf
+```
+
+5. 在现有 Nginx 容器执行 `nginx -t`，通过后执行 `nginx -s reload`。例如在已有 Nginx Compose 目录中，服务名为 `nginx` 时：
+
+```sh
+docker compose exec -T nginx nginx -t
+docker compose exec -T nginx nginx -s reload
+```
+
+该配置使用与现有站点相同的 `main` 日志格式，Nginx 容器需能解析 `frps` 并访问其 8080 端口。模板不额外创建 HTTP 跳转，沿用现有公网入口规则。
+
+后台、`/healthz` 和 `/internal/` 仍对公网返回 404。novel-tts 在应用机器上直接访问 localhost 回调，后台通过应用机器 SSH 隧道访问。FRP 客户端若在同机转发，Go 看到的是回环连接，保留回环可信代理即可；若跨机器转发，应仅将实际可信代理来源加入 `TRUSTED_PROXY_CIDRS`。
+
+旧 `http.conf.example` / `proxy.conf.example` 是独立 Nginx 部署的参考文件，本接入方式不使用它们，也不要额外加载旧 HTTPS 配置。
 
 ## 7. 管理后台和上线验收
 

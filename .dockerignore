@@ -11,3 +11,6 @@ backups/
 
 .env.init.*
 .env.release.*
+
+.mysql-admin.cnf
+.mysql-init.sql

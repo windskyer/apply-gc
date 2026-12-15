@@ -29,6 +29,10 @@ func sendMail(to, subject, body string) error {
 			return errors.New("invalid email header")
 		}
 	}
+	sender, e := mail.ParseAddress(from)
+	if e != nil {
+		return errors.New("invalid SMTP_FROM address")
+	}
 	conn, e := net.DialTimeout("tcp", net.JoinHostPort(host, port), 10*time.Second)
 	if e != nil {
 		return e
@@ -48,7 +52,7 @@ func sendMail(to, subject, body string) error {
 			return e
 		}
 	}
-	if e = c.Mail(from); e != nil {
+	if e = c.Mail(sender.Address); e != nil {
 		return e
 	}
 	if e = c.Rcpt(to); e != nil {

@@ -1,5 +1,7 @@
 # Apple 美区礼品卡商店
 
+站点域名：**https://gc.flftuu.com**（上线地址）。
+
 第三方 Apple 美区礼品卡购买服务。Go 提供接口和页面，MySQL 保存商品、订单与加密卡密；微信收款码收款，管理员通过共享的 Telegram Bot 确认到账后自动发卡。
 
 ## 文档导航
@@ -87,7 +89,7 @@ TEST_MYSQL_DSN='测试用户:密码@tcp(127.0.0.1:3306)/' go test ./... -run Tes
 python3 -m unittest discover -s deploy/tests -v
 ```
 
-Nginx 模板需替换域名并安装到服务器后运行 `nginx -t` 验证；离线测试不能代替真实服务器配置加载。
+Nginx 配置 [gc.conf](deploy/nginx/gc.conf) 已按现有 9443 / FRP 拓扑配置 `gc.flftuu.com`，安装后运行 `nginx -t` 验证；离线测试不能代替真实服务器配置加载。
 
 ## 当前边界
 

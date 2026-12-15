@@ -1,7 +1,7 @@
-# Bootstrap only: replace gift.example.com, then place in Nginx's http context.
+# Bootstrap for gc.flftuu.com; load in Nginx's http context.
 server {
     listen 80;
-    server_name gift.example.com;
+    server_name gc.flftuu.com;
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/acme;
     }

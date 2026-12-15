@@ -2,13 +2,14 @@
 VERSION ?= release-$(shell date -u +%Y%m%dT%H%M%SZ)
 TAIL ?= 100
 
-.PHONY: help init deploy build check migrate up down stop restart logs status health test
+.PHONY: help init db-init deploy build check migrate up down stop restart logs status health test
 
 help:
 	@printf '%s\n' \
 	  '首次部署：' \
 	  '  make init                 创建 .env 并自动生成三个密钥，保留已有配置' \
 	  '  编辑 .env，放入 web/qr.jpg，创建 MySQL 数据库' \
+	  '  make db-init              使用生成的私密文件创建数据库和账号' \
 	  '  make deploy               构建、检查、初始化表、启动并检查健康' \
 	  '' \
 	  '常用命令：' \
@@ -23,6 +24,9 @@ help:
 
 init:
 	@./deploy/init.sh
+
+db-init:
+	@./deploy/db-init.sh
 
 deploy:
 	@./deploy/release.sh "$(VERSION)"
