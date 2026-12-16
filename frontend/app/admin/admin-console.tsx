@@ -1,7 +1,7 @@
 'use client';
 import { useAutoRefresh } from '@/lib/use-auto-refresh';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Box, Check, ClipboardList, Eye, EyeOff, Gift, KeyRound, LayoutDashboard, LogOut, PackagePlus, RefreshCw, Search, ShieldCheck, Wallet, Upload, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Box, Check, ClipboardList, Eye, EyeOff, Gift, House, LayoutDashboard, LogOut, PackagePlus, RefreshCw, Search, ShieldCheck, Wallet, Upload, Trash2, X } from 'lucide-react';
 import { ProductPicker } from './product-picker';
 import { Brand } from '@/components/brand';
 import { AdminOrder, AdminProduct, AdminSessionExpired, api, date, deliveryStatus, message, money, status } from '@/lib/api';
@@ -111,7 +111,10 @@ export default function Admin() {
  if (!loggedIn) return (
   <main className="admin-login">
    <section className="login-card">
-    <span className="login-icon"><KeyRound size={28}/></span>
+    <div className="login-heading">
+     <Brand/>
+     <a className="login-home" href="/"><House size={16} aria-hidden="true"/>返回首页</a>
+    </div>
     <div className="eyebrow">WELCOME BACK</div>
     <h1>欢迎回到 GC 工作台</h1>
     <p>输入管理员邮箱和密码，管理商品、库存和订单。</p>
