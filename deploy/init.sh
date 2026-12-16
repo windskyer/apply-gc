@@ -8,15 +8,13 @@ if [ -e .env ]; then
 fi
 command -v openssl >/dev/null
 CARD_ENCRYPTION_KEY=$(openssl rand -hex 32)
-ADMIN_TOKEN=$(openssl rand -hex 32)
-export CARD_ENCRYPTION_KEY ADMIN_TOKEN
+export CARD_ENCRYPTION_KEY
 pending=$(mktemp .env.init.XXXXXX)
 trap 'rm -f "$pending"' EXIT HUP INT TERM
 awk '
     /^CARD_ENCRYPTION_KEY=/ {print "CARD_ENCRYPTION_KEY=" ENVIRON["CARD_ENCRYPTION_KEY"]; next}
-    /^ADMIN_TOKEN=/ {print "ADMIN_TOKEN=" ENVIRON["ADMIN_TOKEN"]; next}
     {print}
 ' .env.example > "$pending"
 # Atomic creation without overwriting another process's configuration.
 ln "$pending" .env
-echo '已创建 .env，两个密钥已生成。请填写 MySQL、TG、Resend，然后执行 make deploy。'
+echo '已创建 .env，加密密钥已生成。请设置 ADMIN_PASSWORD，并填写 MySQL、TG、Resend，然后执行 make deploy。'

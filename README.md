@@ -57,7 +57,7 @@ RESEND_FROM_EMAIL="GC <noreply@flftuu.com>"
 
 Telegram Bot 在 `@BotFather` 用 `/newbot` 创建。先打开新 Bot 点击 Start；私聊通知时，`TG_CHAT_ID` 和 `TG_ADMIN_IDS` 都填自己的用户 ID。群通知则将 Bot 加入群，`TG_CHAT_ID` 填群 ID，`TG_ADMIN_IDS` 仍填操作人的用户 ID，多人用逗号分隔。
 
-Bot 由本服务直接接收消息，无需 Webhook 或修改 novel-tts。其余配置保留默认；MySQL 不在本机时再修改地址和端口。自动生成的两个密钥不要改，备份好 `.env`。
+Bot 由本服务直接接收消息，无需 Webhook 或修改 novel-tts。其余配置保留默认；MySQL 不在本机时再修改地址和端口。自动生成的卡密加密密钥不要改，备份好 `.env`。
 
 ### 3. 启动
 
@@ -77,7 +77,7 @@ make logs
 
 将 `deploy/nginx/gc.conf` 放到现有 Nginx 的 `tts.conf` 同目录，确保 `gc.flftuu.com` 的 DNS、证书和 FRP 8080 转发就绪，检查 Nginx 配置后重载。
 
-打开 `https://gc.flftuu.com/admin.html`，输入 `.env` 中的 `ADMIN_TOKEN`，添加商品和库存。售价单位是人民币分，卡密一行一个。
+打开 `https://gc.flftuu.com/admin.html`，输入 `.env` 中自行设置的 `ADMIN_PASSWORD`（至少 8 个字符），添加商品和库存。售价单位是人民币分，卡密一行一个。
 
 也可以在自己的电脑建立后台访问隧道：
 
@@ -115,3 +115,5 @@ Docker 构建会自动完成前端编译，日常继续使用 `make deploy`。
 
 商品收款码放在 `web/qr/`（例如 `web/qr/us25.png`），后台填写 `/qr/us25.png`。
 商品售价在新后台以人民币元输入，提交时自动转为 API 所需的分。
+
+管理员密码：在 `.env` 添加 `ADMIN_PASSWORD=你的密码`（至少 8 个字符），执行 `docker compose up -d --force-recreate apply-gc` 生效。旧的 `ADMIN_TOKEN` 仅在未设置 `ADMIN_PASSWORD` 时兼容使用；设置密码后旧 Token 不再有效。

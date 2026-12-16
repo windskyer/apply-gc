@@ -12,8 +12,13 @@ docker compose config --quiet
 docker compose run --rm --no-deps --entrypoint sh apply-gc -ec '
     [ "${#CARD_ENCRYPTION_KEY}" -eq 64 ]
     case "$CARD_ENCRYPTION_KEY" in *[!0-9a-fA-F]*) exit 1;; esac
-    [ "${#ADMIN_TOKEN}" -ge 32 ]
-    for key in MYSQL_PASSWORD ADMIN_TOKEN CARD_ENCRYPTION_KEY; do
+    if [ -n "${ADMIN_PASSWORD:-}" ]; then
+        [ "${#ADMIN_PASSWORD}" -ge 8 ] || { echo "ADMIN_PASSWORD 至少需要 8 个字符" >&2; exit 1; }
+        case "$ADMIN_PASSWORD" in replace-*|REPLACE_*) exit 1;; esac
+    else
+        [ "${#ADMIN_TOKEN}" -ge 32 ]
+    fi
+    for key in MYSQL_PASSWORD CARD_ENCRYPTION_KEY; do
         value=$(printenv "$key")
         case "$value" in ""|replace-*|REPLACE_*) echo "未配置：$key" >&2; exit 1;; esac
     done

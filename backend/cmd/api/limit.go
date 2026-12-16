@@ -24,7 +24,7 @@ func rateLimit(next http.Handler) http.Handler {
 	var mu sync.Mutex
 	buckets := map[string]bucket{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" || r.URL.Path == "/internal/telegram/callback" {
+		if (r.Method != "POST" && !strings.HasPrefix(r.URL.Path, "/api/admin/")) || r.URL.Path == "/internal/telegram/callback" {
 			next.ServeHTTP(w, r)
 			return
 		}

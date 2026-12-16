@@ -37,6 +37,20 @@ type app struct {
 }
 
 func env(k string) string { return strings.TrimSpace(os.Getenv(k)) }
+
+// ADMIN_TOKEN remains a fallback for existing installations.
+func adminPassword() (string, error) {
+	if password := env("ADMIN_PASSWORD"); password != "" {
+		if len([]rune(password)) < 8 {
+			return "", errors.New("ADMIN_PASSWORD requires at least 8 characters")
+		}
+		return password, nil
+	}
+	if token := env("ADMIN_TOKEN"); len(token) >= 32 {
+		return token, nil
+	}
+	return "", errors.New("set ADMIN_PASSWORD to at least 8 characters")
+}
 func random() string {
 	b := make([]byte, 24)
 	if _, e := rand.Read(b); e != nil {
@@ -82,8 +96,8 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 func (a *app) adminOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !hmac.Equal([]byte(r.Header.Get("Authorization")), []byte("Bearer "+a.admin)) {
-			fail(w, 401, "需要管理员凭证")
+		if a.admin == "" || !hmac.Equal([]byte(hash(r.Header.Get("Authorization"))), []byte(hash("Bearer "+a.admin))) {
+			fail(w, 401, "管理员密码错误或未登录")
 			return
 		}
 		h(w, r)
@@ -496,8 +510,9 @@ func main() {
 	}
 	block, _ := aes.NewCipher(key)
 	box, _ := cipher.NewGCM(block)
-	if len(env("ADMIN_TOKEN")) < 32 {
-		log.Fatal("ADMIN_TOKEN requires at least 32 characters")
+	password, e := adminPassword()
+	if e != nil {
+		log.Fatal(e)
 	}
 	db, e := database.Open(ctx)
 	if e != nil {
@@ -507,7 +522,7 @@ func main() {
 	if e = db.PingContext(ctx); e != nil {
 		log.Fatal(e)
 	}
-	a := &app{db: db, box: box, admin: env("ADMIN_TOKEN"), bot: env("TG_BOT_TOKEN"), chat: env("TG_CHAT_ID"), admins: map[int64]bool{}}
+	a := &app{db: db, box: box, admin: password, bot: env("TG_BOT_TOKEN"), chat: env("TG_CHAT_ID"), admins: map[int64]bool{}}
 	for _, s := range strings.Split(env("TG_ADMIN_IDS"), ",") {
 		id, e := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 		if e == nil {

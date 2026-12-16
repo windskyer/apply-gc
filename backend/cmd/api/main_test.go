@@ -55,3 +55,56 @@ func TestRateLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminPasswordConfig(t *testing.T) {
+	t.Setenv("ADMIN_TOKEN", strings.Repeat("t", 32))
+	t.Setenv("ADMIN_PASSWORD", "memorable-password")
+	if got, err := adminPassword(); err != nil || got != "memorable-password" {
+		t.Fatalf("password config: %q %v", got, err)
+	}
+	t.Setenv("ADMIN_PASSWORD", "short")
+	if _, err := adminPassword(); err == nil {
+		t.Fatal("short password accepted via legacy fallback")
+	}
+	t.Setenv("ADMIN_PASSWORD", "")
+	if got, err := adminPassword(); err != nil || got != strings.Repeat("t", 32) {
+		t.Fatal("legacy config broken")
+	}
+	t.Setenv("ADMIN_TOKEN", "")
+	if _, err := adminPassword(); err == nil {
+		t.Fatal("missing password accepted")
+	}
+}
+
+func TestAdminPasswordAuthentication(t *testing.T) {
+	for _, password := range []string{"memorable-password", "wrong-password", ""} {
+		a := &app{admin: "memorable-password"}
+		called := false
+		r := httptest.NewRequest("GET", "/api/admin/orders", nil)
+		r.Header.Set("Authorization", "Bearer "+password)
+		w := httptest.NewRecorder()
+		a.adminOnly(func(w http.ResponseWriter, r *http.Request) { called = true })(w, r)
+		if called != (password == a.admin) {
+			t.Fatalf("unexpected authentication result for %q", password)
+		}
+		if !called && w.Code != 401 {
+			t.Fatalf("status=%d", w.Code)
+		}
+	}
+}
+
+func TestAdminGETRateLimit(t *testing.T) {
+	h := rateLimit(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(401) }))
+	for i := 0; i < 16; i++ {
+		r := httptest.NewRequest("GET", "/api/admin/orders", nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		want := 401
+		if i == 15 {
+			want = 429
+		}
+		if w.Code != want {
+			t.Fatalf("attempt %d: status=%d", i, w.Code)
+		}
+	}
+}
