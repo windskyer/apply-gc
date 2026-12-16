@@ -33,13 +33,28 @@ import (
 )
 
 type app struct {
+	sessions         adminSessions
 	db               *sql.DB
 	box              cipher.AEAD
 	admin, bot, chat string
+	adminUsername    string
 	admins           map[int64]bool
 }
 
 func env(k string) string { return strings.TrimSpace(os.Getenv(k)) }
+
+func adminEmail() (string, error) {
+	username := strings.ToLower(env("ADMIN_USERNAME"))
+	if username == "" {
+		return "suifeng10078@gmail.com", nil
+	}
+	addr, err := mail.ParseAddress(username)
+	_, domain, _ := strings.Cut(username, "@")
+	if err != nil || addr.Address != username || !strings.Contains(domain, ".") {
+		return "", errors.New("ADMIN_USERNAME must be an email address")
+	}
+	return username, nil
+}
 
 // ADMIN_TOKEN remains a fallback for existing installations.
 func adminPassword() (string, error) {
@@ -122,15 +137,6 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	return true
-}
-func (a *app) adminOnly(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if a.admin == "" || !hmac.Equal([]byte(hash(r.Header.Get("Authorization"))), []byte(hash("Bearer "+a.admin))) {
-			fail(w, 401, "管理员密码错误或未登录")
-			return
-		}
-		h(w, r)
-	}
 }
 func (a *app) products(w http.ResponseWriter, r *http.Request) {
 	rows, e := a.db.QueryContext(r.Context(), `SELECT p.id,p.name,p.face_usd,p.price_cents,p.payment_qr,(SELECT count(*) FROM gift_cards c WHERE c.product_id=p.id AND c.order_id IS NULL) FROM products p WHERE active ORDER BY face_usd`)
@@ -591,6 +597,10 @@ func main() {
 	}
 	block, _ := aes.NewCipher(key)
 	box, _ := cipher.NewGCM(block)
+	username, e := adminEmail()
+	if e != nil {
+		fatal("server.config_invalid", e)
+	}
 	password, e := adminPassword()
 	if e != nil {
 		fatal("server.fatal", e)
@@ -603,7 +613,7 @@ func main() {
 	if e = db.PingContext(ctx); e != nil {
 		fatal("server.fatal", e)
 	}
-	a := &app{db: db, box: box, admin: password, bot: env("TG_BOT_TOKEN"), chat: env("TG_CHAT_ID"), admins: map[int64]bool{}}
+	a := &app{db: db, box: box, admin: password, adminUsername: username, bot: env("TG_BOT_TOKEN"), chat: env("TG_CHAT_ID"), admins: map[int64]bool{}}
 	for _, s := range strings.Split(env("TG_ADMIN_IDS"), ",") {
 		id, e := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 		if e == nil {
@@ -617,6 +627,11 @@ func main() {
 	mux.HandleFunc("POST /api/orders", a.create)
 	mux.HandleFunc("GET /api/orders/{id}", a.order)
 	mux.HandleFunc("POST /api/orders/{id}/paid-notice", a.notice)
+	mux.HandleFunc("POST /api/admin/login", a.login)
+	mux.HandleFunc("POST /api/admin/logout", a.logout)
+	mux.HandleFunc("GET /api/admin/session", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]bool{"authenticated": a.sessions.valid(r)})
+	})
 	mux.HandleFunc("GET /api/admin/products", a.adminOnly(a.adminProducts))
 	mux.HandleFunc("POST /api/admin/products", a.adminOnly(a.productAdmin))
 	mux.HandleFunc("POST /api/admin/cards", a.adminOnly(a.importCards))

@@ -12,6 +12,12 @@ docker compose config --quiet
 docker compose run --rm --no-deps --entrypoint sh apply-gc -ec '
     [ "${#CARD_ENCRYPTION_KEY}" -eq 64 ]
     case "$CARD_ENCRYPTION_KEY" in *[!0-9a-fA-F]*) exit 1;; esac
+    if [ -n "${ADMIN_USERNAME:-}" ]; then
+        printf "%s\n" "$ADMIN_USERNAME" | grep -Eq "^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$" || {
+            echo "ADMIN_USERNAME 必须是邮箱地址" >&2
+            exit 1
+        }
+    fi
     if [ -n "${ADMIN_PASSWORD:-}" ]; then
         [ "${#ADMIN_PASSWORD}" -ge 8 ] || { echo "ADMIN_PASSWORD 至少需要 8 个字符" >&2; exit 1; }
         case "$ADMIN_PASSWORD" in replace-*|REPLACE_*) exit 1;; esac

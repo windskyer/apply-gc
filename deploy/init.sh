@@ -17,4 +17,4 @@ awk '
 ' .env.example > "$pending"
 # Atomic creation without overwriting another process's configuration.
 ln "$pending" .env
-echo '已创建 .env，加密密钥已生成。请设置 ADMIN_PASSWORD，并填写 MySQL、TG、Resend，然后执行 make deploy。'
+echo '已创建 .env，加密密钥已生成。请确认管理员邮箱 ADMIN_USERNAME，设置 ADMIN_PASSWORD，并填写 MySQL、TG、Resend，然后执行 make deploy。'

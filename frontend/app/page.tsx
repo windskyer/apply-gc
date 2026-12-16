@@ -1,4 +1,5 @@
 'use client';
+import { useAutoRefresh } from '@/lib/use-auto-refresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronDown, CreditCard, Gift, Mail, PackageCheck, RefreshCw, Search, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { Brand, Footer } from '@/components/brand';
@@ -19,8 +20,22 @@ export default function Store() {
     // Remove credentials persisted by older versions on shared browsers.
     try { localStorage.removeItem('gc-order'); } catch { /* Storage may be unavailable. */ }
   }, []);
-  const refresh = useCallback(async (access: Access) => { try { const value = await api<Order>(`/api/orders/${encodeURIComponent(access.id)}`, undefined, access.access_token); if (accessRef.current === access.id) setOrder(value); } catch (e) { setNotice(message(e)); } }, []);
-  useEffect(() => { if (!current) return; void refresh(current); const id = setInterval(() => { if (!document.hidden) void refresh(current); }, 10000); return () => clearInterval(id); }, [current, refresh]);
+  const refresh = useCallback(async (access: Access, signal?: AbortSignal) => { try { const value = await api<Order>(`/api/orders/${encodeURIComponent(access.id)}`, undefined, access.access_token, signal); if (!signal?.aborted && accessRef.current === access.id) setOrder(value); } catch (e) { if (!signal?.aborted && accessRef.current === access.id) setNotice(message(e)); } }, []);
+  useEffect(() => { if (current) void refresh(current); }, [current, refresh]);
+  useAutoRefresh(!current && !selected && !busy && !loading, 8000, async signal => {
+    try {
+      const rows = await api<Product[]>('/api/products', undefined, undefined, signal);
+      if (!signal.aborted) {
+        setProducts(rows);
+        setProductError('');
+      }
+    } catch (e) {
+      if (!signal.aborted && !products.length) setProductError(message(e));
+    }
+  });
+  useAutoRefresh(!!current && !busy, 5000, async signal => {
+    if (current) await refresh(current, signal);
+  });
   useEffect(() => { if (!cooldown) return; const id = setTimeout(() => setCooldown(cooldown - 1), 1000); return () => clearTimeout(id); }, [cooldown]);
   useEffect(() => {
     const dialog = checkoutRef.current;

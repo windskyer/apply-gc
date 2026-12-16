@@ -3,9 +3,11 @@ export type AdminProduct = Product & { active: boolean; reserved: number; delive
 export type Access = { id: string; access_token: string };
 export type Order = { id: string; email: string; product: string; quantity: number; amount_cents: number; payment_status: string; delivery_status: string; expires_at: string; cards: string[]; payment_qr: string };
 export type AdminOrder = Pick<Order, 'id' | 'email' | 'amount_cents' | 'payment_status' | 'delivery_status'> & { created_at: string; mail_status: string };
-export async function api<T>(path: string, body?: unknown, token?: string): Promise<T> {
-  const response = await fetch(path, { method: body === undefined ? 'GET' : 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+export class AdminSessionExpired extends Error {}
+export async function api<T>(path: string, body?: unknown, token?: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(path, { signal, method: body === undefined ? 'GET' : 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(path.startsWith('/api/admin/') ? { 'X-GC-Admin': '1' } : token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const data = await response.json().catch(() => { throw new Error('服务暂时不可用，请稍后重试'); });
+  if (response.status === 401 && path.startsWith('/api/admin/') && path !== '/api/admin/login') throw new AdminSessionExpired(data.error);
   if (!response.ok) throw new Error(data.error || '请求失败，请重试');
   return data as T;
 }

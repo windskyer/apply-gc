@@ -77,7 +77,7 @@ make logs
 
 将 `deploy/nginx/gc.conf` 放到现有 Nginx 的 `tts.conf` 同目录，确保 `gc.flftuu.com` 的 DNS、证书和 FRP 8080 转发就绪，检查 Nginx 配置后重载。
 
-打开 `https://gc.flftuu.com/admin.html`，输入 `.env` 中自行设置的 `ADMIN_PASSWORD`（至少 8 个字符），添加商品和库存。售价单位是人民币分，卡密一行一个。
+打开 `https://gc.flftuu.com/admin.html`，输入 `.env` 中自行设置的 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`（至少 8 个字符），添加商品和库存。售价单位是人民币分，卡密一行一个。
 
 也可以在自己的电脑建立后台访问隧道：
 
@@ -116,7 +116,9 @@ Docker 构建会自动完成前端编译，日常继续使用 `make deploy`。
 商品收款码放在 `web/qr/`（例如 `web/qr/us25.png`），后台填写 `/qr/us25.png`。
 商品售价在新后台以人民币元输入，提交时自动转为 API 所需的分。
 
-管理员密码：在 `.env` 添加 `ADMIN_PASSWORD=你的密码`（至少 8 个字符），执行 `docker compose up -d --force-recreate apply-gc` 生效。旧的 `ADMIN_TOKEN` 仅在未设置 `ADMIN_PASSWORD` 时兼容使用；设置密码后旧 Token 不再有效。
+管理员登录通过 HTTPS 提交账号和密码，后续请求使用 HttpOnly、SameSite=Strict 会话 Cookie。默认会话最长 8 小时。勾选「保存密码并保持登录 7 天」后，浏览器可通过密码管理器保存密码，Cookie 有效期为 7 天。网站不会将密码写入 localStorage。退出会撤销当前会话，已保存的密码可在浏览器中单独删除。会话保存在单个服务进程内，服务重启后需重新登录。
+
+管理员账号使用邮箱地址，忽略大小写。`.env` 中的 `ADMIN_USERNAME` 留空或未设置时默认使用 `suifeng10078@gmail.com`。原来使用 `admin` 的部署请改为邮箱地址。设置 `ADMIN_PASSWORD=你的密码`（至少 8 个字符），执行 `docker compose up -d --force-recreate apply-gc` 生效。旧的 `ADMIN_TOKEN` 仅在未设置 `ADMIN_PASSWORD` 时兼容使用；设置密码后旧 Token 不再有效。
 
 Go 后端使用 `log/slog` 统一输出结构化日志，默认 `LOG_FORMAT=text`、`LOG_LEVEL=info`；需要结构化采集时可改为 `json`，排查时可设 `debug`。日志输出到标准错误，由 Docker 收集和轮转。请求日志包含 `request_id`、路由、状态码、耗时和响应字节数，响应头 `X-Request-ID` 可用于关联业务日志；健康检查成功日志仅在 debug 级别输出。订单创建、付款通知入队、Telegram 发送及重试、人工审核、邮件发卡和过期库存释放均有关键日志。不记录请求/响应正文、Authorization、查询参数、验证码或卡密；已配置的密钥、邮箱及数据库重复键值会脱敏。
 
