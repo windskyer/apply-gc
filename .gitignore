@@ -1,6 +1,5 @@
 .env
-server/api
-#web/qr.jpg
+backend/api
 .DS_Store
 __pycache__/
 
@@ -16,3 +15,15 @@ backups/
 .mysql-admin.cnf
 .mysql-init.sql
 .vscode
+
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/tsconfig.tsbuildinfo
+
+# Generated Next.js static export (merchant QR images remain tracked).
+/web/*.html
+/web/*.txt
+/web/_next/
+/web/admin/
+/web/_not-found/

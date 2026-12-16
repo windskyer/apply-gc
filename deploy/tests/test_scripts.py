@@ -18,6 +18,7 @@ class DeploymentScripts(unittest.TestCase):
         shutil.copytree(ROOT / "deploy", self.root / "deploy")
         shutil.copy(ROOT / ".env.example", self.root / ".env.example")
         shutil.copy(ROOT / "Makefile", self.root / "Makefile")
+        shutil.copy(ROOT / "compose.yaml", self.root / "compose.yaml")
         (self.root / "web").mkdir()
         (self.root / "web/qr.jpg").write_bytes(b"test-qr")
         (self.root / ".env").write_text("# Mock-only dotenv\n")
@@ -30,8 +31,14 @@ class DeploymentScripts(unittest.TestCase):
                         TG_CHAT_ID="-1", TG_ADMIN_IDS="1", RESEND_API_KEY="test-key",
                         RESEND_FROM_EMAIL="shop@example.test")
         self.executable("docker", """#!/usr/bin/env python3
-import os, subprocess, sys
+import os, re, subprocess, sys
+from pathlib import Path
 args=sys.argv[1:]
+if len(args)>1 and args[0]=='compose' and args[1] in {'build','run','up','stop','restart','logs','exec'}:
+    service=re.search(r'^  ([a-zA-Z0-9_-]+):',Path('compose.yaml').read_text(),re.M).group(1)
+    if service not in args:
+        sys.stderr.write('Unknown Compose service\\n')
+        sys.exit(2)
 with open(os.environ['CALL_LOG'],'a') as f:f.write(' '.join(args[:4])+'\\n')
 if args[:2]==['compose','build'] and os.environ.get('FAIL_BUILD'):sys.exit(1)
 if '--entrypoint' in args:
@@ -104,6 +111,13 @@ printf 'CREATE TABLE demo(id INT);\\n'
                                 env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("APP_VERSION=v0.2.0", (self.root / ".env").read_text())
+
+    def test_make_commands_use_configured_service(self):
+        for target in ("build", "migrate", "up", "stop", "restart", "logs", "health"):
+            with self.subTest(target=target):
+                result = subprocess.run(["make", target], cwd=self.root,
+                                        env=self.env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_backup_success_and_failure_cleanup(self):
         options = self.root / "mysql.cnf"

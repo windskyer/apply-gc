@@ -6,12 +6,12 @@ cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 [ "$#" -eq 1 ] || { echo '用法：deploy/release.sh 版本号' >&2; exit 1; }
 case "$1" in ""|*[!a-zA-Z0-9_.-]*|[.-]*) echo '镜像版本号无效' >&2; exit 1;; esac
 export APP_VERSION="$1"
-docker compose build api
+docker compose build apply-gc
 ./deploy/preflight.sh
-docker compose run --rm --no-deps api ./api -migrate
-docker compose up -d --no-build api
+docker compose run --rm --no-deps apply-gc ./api -migrate
+docker compose up -d --no-build apply-gc
 attempt=0
-until docker compose exec -T api ./api -healthcheck; do
+until docker compose exec -T apply-gc ./api -healthcheck; do
     attempt=$((attempt+1))
     if [ "$attempt" -ge 12 ]; then
         echo '启动后健康检查失败，请执行 make logs 查看日志；未自动回滚。' >&2

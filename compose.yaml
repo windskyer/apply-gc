@@ -5,7 +5,7 @@ services:
     container_name: apply-gc
     build:
       context: .
-      dockerfile: server/Dockerfile
+      dockerfile: backend/Dockerfile
     env_file: .env
     network_mode: host
     environment:

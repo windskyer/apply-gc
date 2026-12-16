@@ -9,7 +9,7 @@ docker compose version >/dev/null
 docker info >/dev/null 2>&1
 docker compose config --quiet
 # 使用 Compose 读取 .env，不执行 source，也不打印完整配置。
-docker compose run --rm --no-deps --entrypoint sh api -ec '
+docker compose run --rm --no-deps --entrypoint sh apply-gc -ec '
     [ "${#CARD_ENCRYPTION_KEY}" -eq 64 ]
     case "$CARD_ENCRYPTION_KEY" in *[!0-9a-fA-F]*) exit 1;; esac
     [ "${#ADMIN_TOKEN}" -ge 32 ]

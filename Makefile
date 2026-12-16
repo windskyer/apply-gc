@@ -2,7 +2,7 @@
 VERSION ?= release-$(shell date -u +%Y%m%dT%H%M%SZ)
 TAIL ?= 100
 
-.PHONY: help init deploy build check migrate up down stop restart logs status health test
+.PHONY: help init deploy build check migrate up down stop restart logs status health test frontend
 
 help:
 	@printf '%s\n' \
@@ -28,35 +28,40 @@ deploy:
 	@./deploy/release.sh "$(VERSION)"
 
 build:
-	docker compose build api
+	docker compose build apply-gc
 
 check:
 	@./deploy/preflight.sh
 
 migrate:
-	docker compose run --rm --no-deps api ./api -migrate
+	docker compose run --rm --no-deps apply-gc ./api -migrate
 
 up:
-	docker compose up -d --no-build api
+	docker compose up -d --no-build apply-gc
 
 stop:
-	docker compose stop api
+	docker compose stop apply-gc
 
 down:
 	docker compose down
 
 restart:
-	docker compose restart api
+	docker compose restart apply-gc
 
 logs:
-	docker compose logs --follow --tail="$(TAIL)" api
+	docker compose logs --follow --tail="$(TAIL)" apply-gc
 
 status:
 	docker compose ps
 
 health:
-	docker compose exec -T api ./api -healthcheck
+	docker compose exec -T apply-gc ./api -healthcheck
 
 test:
-	cd server && go test -race ./... && go vet ./...
+	cd backend && go test -race ./... && go vet ./...
 	python3 -m unittest discover -s deploy/tests -v
+
+# Build once and serve the exported pages alongside the Go API.
+frontend:
+	cd frontend && npm ci && npm run build
+	cp -R frontend/out/. web/

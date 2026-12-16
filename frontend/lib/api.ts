@@ -1,0 +1,16 @@
+export type Product = { id: string; name: string; face_usd: number; price_cents: number; stock: number; payment_qr: string };
+export type Access = { id: string; access_token: string };
+export type Order = { id: string; email: string; product: string; quantity: number; amount_cents: number; payment_status: string; delivery_status: string; expires_at: string; cards: string[]; payment_qr: string };
+export type AdminOrder = Pick<Order, 'id' | 'email' | 'amount_cents' | 'payment_status' | 'delivery_status'> & { created_at: string };
+export async function api<T>(path: string, body?: unknown, token?: string): Promise<T> {
+  const response = await fetch(path, { method: body === undefined ? 'GET' : 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const data = await response.json().catch(() => { throw new Error('服务暂时不可用，请稍后重试'); });
+  if (!response.ok) throw new Error(data.error || '请求失败，请重试');
+  return data as T;
+}
+export const money = (cents: number) => (cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const status = (s: string) => ({ pending: '待付款', review: '待核实', confirmed: '已收款', rejected: '未通过', expired: '已过期', delivered: '已发卡' }[s] || s);
+export const message = (e: unknown) => e instanceof Error ? e.message : '操作失败，请重试';
+export const date = (s: string) => new Date(s).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+
+export const deliveryStatus = (s: string) => s === 'pending' ? '待发卡' : status(s);

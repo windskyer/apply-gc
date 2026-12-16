@@ -1,6 +1,24 @@
 # GC 礼品卡商店
 
-Go + MySQL，微信付款，自己的 Telegram Bot 确认到账后发卡，Resend 发邮件。
+Next.js + React + TypeScript + Tailwind CSS 前端，Go + MySQL 后端，微信付款，自己的 Telegram Bot 确认到账后发卡，Resend 发邮件。
+
+## 项目结构
+
+```text
+backend/      Go API、业务逻辑、数据库迁移和应用镜像 Dockerfile
+frontend/     Next.js 页面、React 组件、样式与 API 客户端
+deploy/       Nginx 配置、发布和备份脚本、部署测试
+web/          Go 静态文件目录：前端构建产物及商品收款码
+compose.yaml  容器配置
+Makefile      构建、部署、测试入口
+```
+
+请求经 Nginx 转发到 Go 服务；`/api/` 由后端处理，页面和 `/qr/` 从静态目录提供。
+前端源码仅维护在 `frontend/`，静态构建输出到 `frontend/out/`。
+本地 `make frontend` 将产物复制到 `web/`；Docker 构建在镜像中完成同样的组合。
+
+后端开发命令在 `backend/` 中执行，例如 `cd backend && go run ./cmd/api`；运行前需配置应用环境变量。
+由于默认静态目录为 `../web`，本地启动时请保持工作目录为 `backend/`。
 
 ## 部署流程
 
@@ -51,26 +69,47 @@ make logs
 
 部署命令会自动构建镜像、建表、启动和检查健康。
 
-**当前按商品配置收款码的功能仍未完成，完成前不要开放真实付款。**
+上线前请完成商品收款码配置，并使用测试订单验证付款、人工审核和发卡流程。
 
 ### 4. 配置域名和商品
 
 将 `deploy/nginx/gc.conf` 放到现有 Nginx 的 `tts.conf` 同目录，确保 `gc.flftuu.com` 的 DNS、证书和 FRP 8080 转发就绪，检查 Nginx 配置后重载。
 
-在自己的电脑建立后台访问隧道：
+打开 `https://gc.flftuu.com/admin.html`，输入 `.env` 中的 `ADMIN_TOKEN`，添加商品和库存。售价单位是人民币分，卡密一行一个。
+
+也可以在自己的电脑建立后台访问隧道：
 
 ```sh
 ssh -N -L 18080:127.0.0.1:8080 用户名@服务器
 ```
 
-打开 `http://127.0.0.1:18080/admin.html`，输入 `.env` 中的 `ADMIN_TOKEN`，添加商品和库存。售价单位是人民币分，卡密一行一个。
+建立隧道后，打开 `http://127.0.0.1:18080/admin.html`。
 
 ## 以后怎么用
 
 - 更新代码或收款图片：`make deploy`。
-- 只修改 `.env`：`docker compose up -d --force-recreate api`。
+- 只修改 `.env`：`docker compose up -d --force-recreate apply-gc`。
 - 看日志：`make logs`；看状态：`make status`；停止：`make stop`。
 - 买家点「我已付款」后，在 Telegram 核实微信到账，再点「确认收款」发卡。
 - 未付款订单 30 分钟后释放库存；待核实订单需人工处理。
 
 数据库和 `.env` 都要备份，丢失卡密加密密钥就无法解密库存。首次上线先用测试商品完整验证付款通知、发卡和邮件。
+
+## 前端开发
+
+前端采用 Next.js 16、React 19、TypeScript、Tailwind CSS 4 和 Lucide 图标，源码位于 `frontend/`。
+商城为 `/`，后台为 `/admin.html`。Next.js 静态导出后仍由 Go 服务提供页面，不需要额外运行 Node 服务。
+
+```sh
+cd frontend
+npm ci
+npm run typecheck
+npm run build
+```
+
+本地联调：在项目根目录运行 `make frontend`，再启动 Go 服务。该命令会安装依赖、构建前端并复制到 `web/`，保留 `web/qr/` 中的商品收款码。
+`npm run dev` 启动前端开发服务，自动将 API 与收款码请求代理到 `http://127.0.0.1:8080`，可通过 `GC_API_ORIGIN` 覆盖后端地址。
+Docker 构建会自动完成前端编译，日常继续使用 `make deploy`。
+
+商品收款码放在 `web/qr/`（例如 `web/qr/us25.png`），后台填写 `/qr/us25.png`。
+商品售价在新后台以人民币元输入，提交时自动转为 API 所需的分。

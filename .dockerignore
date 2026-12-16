@@ -1,6 +1,6 @@
 .git
 .env
-server/api
+backend/api
 
 .env.*
 !.env.example
@@ -14,3 +14,8 @@ backups/
 
 .mysql-admin.cnf
 .mysql-init.sql
+
+frontend/node_modules
+frontend/.next
+frontend/out
+frontend/tsconfig.tsbuildinfo
