@@ -19,6 +19,6 @@ docker compose run --rm --no-deps --entrypoint sh api -ec '
         case "$value" in ""|replace-*|REPLACE_*) echo "Unconfigured: $key" >&2; exit 1;; esac
     done
     [ -n "$TG_BOT_TOKEN" ] && [ -n "$TG_CHAT_ID" ] && [ -n "$TG_ADMIN_IDS" ]
-    [ -n "$SMTP_HOST" ] && [ -n "$SMTP_FROM" ]
+    [ -n "$RESEND_API_KEY" ] && [ -n "$RESEND_FROM_EMAIL" ]
 ' || { echo 'Preflight failed. Check required settings (values were not printed).' >&2; exit 1; }
 echo 'Preflight passed. This does not test MySQL, mail delivery, or Telegram end to end.'

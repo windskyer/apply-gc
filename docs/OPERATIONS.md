@@ -103,7 +103,7 @@ mysql --defaults-extra-file=/secure/mysql-admin.cnf applygc_restore < /secure/re
 rm /secure/restore.sql
 ```
 
-核对商品、订单及库存数量，再用隔离测试实例和原卡密密钥验证解密。隔离实例应使用不同端口、不同管理员凭证，清空 `TG_BOT_TOKEN` 和 `SMTP_HOST`，禁止公网访问，防止恢复出来的 jobs 自动重发真实通知。
+核对商品、订单及库存数量，再用隔离测试实例和原卡密密钥验证解密。隔离实例应使用不同端口、不同管理员凭证，清空 `TG_BOT_TOKEN` 和 `RESEND_API_KEY`，禁止公网访问，防止恢复出来的 jobs 自动重发真实通知。
 
 确需恢复线上时先停止应用并用临时 Nginx 维护配置返回 503；暂停 novel-tts 礼品卡操作。恢复后必须对照微信到账、已发送邮件与已交付记录，核对备份时点之后的订单和库存，确保已售卡不会再次出售，再恢复服务。
 

@@ -44,7 +44,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, REFERENCES ON applygc.* TO 'applyg
 - `MYSQL_*` 指向新建的 `applygc` 库。
 - `CARD_ENCRYPTION_KEY`、`ADMIN_TOKEN`、`GC_CALLBACK_SECRET` 分别使用独立随机值（`make init` 已自动生成）。
 - `TG_*` 复用现有 Bot / 会话，管理员 ID 为允许操作的用户 ID。
-- SMTP 使用支持 STARTTLS 的端口（通常为 587），配置允许使用的发件地址。
+- Resend 配置 `RESEND_API_KEY` 和已验证域名的 `RESEND_FROM_EMAIL`。
 - `LISTEN_ADDR=127.0.0.1:8080`，本机 Nginx 代理时配置回环可信 CIDR。
 
 将真实微信收款码放在 `web/qr.jpg`，先在手机上核对收款人和金额设置。当前支付页使用同一张图片，应使用可按订单金额付款的通用收款码；不要给不同售价共用金额不匹配的固定金额码。

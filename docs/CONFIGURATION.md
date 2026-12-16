@@ -24,11 +24,8 @@
 | `TG_BOT_TOKEN` | 上线必填 | 与 novel-tts 共用现有 Bot |
 | `TG_CHAT_ID` | 上线必填 | 与小说项目相同的通知会话 ID，群聊可能为负数 |
 | `TG_ADMIN_IDS` | 上线必填 | 允许确认收款的用户 ID，逗号分隔；不是群 ID 或用户名 |
-| `SMTP_HOST` | 上线必填 | 邮件服务器 |
-| `SMTP_PORT` | `587` | 当前实现要求 STARTTLS，不支持 465 隐式 TLS |
-| `SMTP_USER` | 由服务商决定 | SMTP 登录名 |
-| `SMTP_PASSWORD` | 由服务商决定 | SMTP 密码 / 应用专用密码 |
-| `SMTP_FROM` | 上线必填 | 服务商允许发送的邮箱地址 |
+| `RESEND_API_KEY` | 邮件功能必填 | 复用 novel-tts 的 Resend API Key |
+| `RESEND_FROM_EMAIL` | 邮件功能必填 | `GC <noreply@flftuu.com>`，域名需在 Resend 完成验证 |
 
 Go 驱动负责构造 MySQL DSN，不需要 `DATABASE_URL`。数据库连接强制 UTC 会话时区，时间解析为 UTC，页面显示北京时间。连接池最多 20 个打开连接、5 个空闲连接，连接最大生命周期 3 分钟。
 
@@ -52,4 +49,4 @@ Nginx 必须覆盖 `X-Real-IP`，不能照搬客户端传入值。应用仅信�
 
 ## 复用 novel-tts 邮件凭证
 
-如果小说项目使用 Resend API，可把现有 API Key 作为 `SMTP_PASSWORD`，主机设为 `smtp.resend.com`、端口 `587`、用户名 `resend`，发件地址沿用已验证域名的地址。配置依据 [Resend SMTP 官方说明](https://resend.com/docs/send-with-smtp)。是否能实际发信仍需部署后验证；不会为了验证自动给真实买家发送邮件。
+直接复用 novel-tts 的 `RESEND_API_KEY` 和 `RESEND_FROM_EMAIL`，Go 服务通过 [Resend Email API](https://resend.com/docs/api-reference/emails/send-email) 发送邮件，无需 SMTP 配置。未配置时，邮箱验证码查询和邮件交付不可用，页面取卡仍可使用。部署后需验证实际投递。

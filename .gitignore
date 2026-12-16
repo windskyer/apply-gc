@@ -15,3 +15,4 @@ backups/
 
 .mysql-admin.cnf
 .mysql-init.sql
+.vscode

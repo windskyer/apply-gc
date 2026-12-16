@@ -90,7 +90,7 @@ func (a *app) adminOnly(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 func (a *app) products(w http.ResponseWriter, r *http.Request) {
-	rows, e := a.db.QueryContext(r.Context(), `SELECT p.id,p.name,p.face_usd,p.price_cents,(SELECT count(*) FROM gift_cards c WHERE c.product_id=p.id AND c.order_id IS NULL) FROM products p WHERE active ORDER BY face_usd`)
+	rows, e := a.db.QueryContext(r.Context(), `SELECT p.id,p.name,p.face_usd,p.price_cents,p.payment_qr,(SELECT count(*) FROM gift_cards c WHERE c.product_id=p.id AND c.order_id IS NULL) FROM products p WHERE active ORDER BY face_usd`)
 	if e != nil {
 		fail(w, 500, "读取失败")
 		return
@@ -98,14 +98,14 @@ func (a *app) products(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []any{}
 	for rows.Next() {
-		var id, n string
+		var id, n, qr string
 		var usd int
 		var cents, stock int64
-		if rows.Scan(&id, &n, &usd, &cents, &stock) != nil {
+		if rows.Scan(&id, &n, &usd, &cents, &qr, &stock) != nil {
 			fail(w, 500, "读取失败")
 			return
 		}
-		out = append(out, map[string]any{"id": id, "name": n, "face_usd": usd, "price_cents": cents, "stock": stock})
+		out = append(out, map[string]any{"id": id, "name": n, "face_usd": usd, "price_cents": cents, "stock": stock, "payment_qr": qr})
 	}
 	if rows.Err() != nil {
 		fail(w, 500, "读取失败")
@@ -135,11 +135,20 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var price int64
-	e = tx.QueryRowContext(ctx, `SELECT price_cents FROM products WHERE id=? AND active FOR SHARE`, v.ProductID).Scan(&price)
+ var qr string
+	e = tx.QueryRowContext(ctx, `SELECT price_cents,payment_qr FROM products WHERE id=? AND active FOR SHARE`, v.ProductID).Scan(&price, &qr)
 	if e != nil {
 		fail(w, 400, "商品不可购买")
 		return
 	}
+ if qr != "" && v.Quantity != 1 {
+  fail(w, 400, "固定金额收款码每单限购一张，请分别下单")
+  return
+ }
+ if qr == "" {
+  fail(w, 409, "商品尚未配置收款码，请联系商家")
+  return
+ }
 	rows, e := tx.QueryContext(ctx, `SELECT id FROM gift_cards WHERE product_id=? AND order_id IS NULL ORDER BY id LIMIT ? FOR UPDATE SKIP LOCKED`, v.ProductID, v.Quantity)
 	if e != nil {
 		fail(w, 500, "库存读取失败")
@@ -166,7 +175,7 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, token := random()[:24], random()
-	_, e = tx.ExecContext(ctx, `INSERT INTO orders(id,email,token_hash,product_id,quantity,amount_cents,expires_at) VALUES(?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE)`, id, v.Email, hash(token), v.ProductID, v.Quantity, price*int64(v.Quantity))
+	_, e = tx.ExecContext(ctx, `INSERT INTO orders(id,email,token_hash,product_id,quantity,amount_cents,payment_qr,expires_at) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE)`, id, v.Email, hash(token), v.ProductID, v.Quantity, price*int64(v.Quantity), qr)
 	if e == nil {
 		for _, cardID := range ids {
 			if _, e = tx.ExecContext(ctx, `UPDATE gift_cards SET order_id=?,reserved_until=UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE WHERE id=?`, id, cardID); e != nil {
@@ -194,11 +203,11 @@ func (a *app) order(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "订单不存在或访问凭证无效")
 		return
 	}
-	var email, payment, delivery, name string
+	var email, payment, delivery, name, qr string
 	var amount int64
 	var q int
 	var expiry time.Time
-	e := a.db.QueryRowContext(r.Context(), `SELECT o.email,o.payment_status,o.delivery_status,o.amount_cents,o.quantity,o.expires_at,p.name FROM orders o JOIN products p ON p.id=o.product_id WHERE o.id=?`, r.PathValue("id")).Scan(&email, &payment, &delivery, &amount, &q, &expiry, &name)
+	e := a.db.QueryRowContext(r.Context(), `SELECT o.email,o.payment_status,o.delivery_status,o.amount_cents,o.quantity,o.expires_at,p.name,o.payment_qr FROM orders o JOIN products p ON p.id=o.product_id WHERE o.id=?`, r.PathValue("id")).Scan(&email, &payment, &delivery, &amount, &q, &expiry, &name, &qr)
 	if e != nil {
 		fail(w, 500, "读取失败")
 		return
@@ -222,7 +231,7 @@ func (a *app) order(w http.ResponseWriter, r *http.Request) {
 			cards = append(cards, s)
 		}
 	}
-	reply(w, 200, map[string]any{"id": r.PathValue("id"), "email": email, "product": name, "quantity": q, "amount_cents": amount, "payment_status": payment, "delivery_status": delivery, "expires_at": expiry, "cards": cards})
+	reply(w, 200, map[string]any{"id": r.PathValue("id"), "email": email, "product": name, "quantity": q, "amount_cents": amount, "payment_status": payment, "delivery_status": delivery, "expires_at": expiry, "cards": cards, "payment_qr": qr})
 }
 func (a *app) notice(w http.ResponseWriter, r *http.Request) {
 	if !a.authorized(r) {
@@ -385,15 +394,16 @@ func (a *app) productAdmin(w http.ResponseWriter, r *http.Request) {
 		Face   int    `json:"face_usd"`
 		Price  int64  `json:"price_cents"`
 		Active bool   `json:"active"`
+ QR string `json:"payment_qr"`
 	}
 	if !decode(w, r, &v) {
 		return
 	}
-	if v.ID == "" || v.Name == "" || v.Face <= 0 || v.Price <= 0 || v.Price > 100000000 {
+	if !validPaymentQR(v.QR) || v.ID == "" || v.Name == "" || v.Face <= 0 || v.Price <= 0 || v.Price > 100000000 {
 		fail(w, 400, "商品字段无效")
 		return
 	}
-	_, e := a.db.ExecContext(r.Context(), `INSERT INTO products VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE name=?,face_usd=?,price_cents=?,active=?`, v.ID, v.Name, v.Face, v.Price, v.Active, v.Name, v.Face, v.Price, v.Active)
+	_, e := a.db.ExecContext(r.Context(), `INSERT INTO products(id,name,face_usd,price_cents,active,payment_qr) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE name=?,face_usd=?,price_cents=?,active=?,payment_qr=?`, v.ID, v.Name, v.Face, v.Price, v.Active, v.QR, v.Name, v.Face, v.Price, v.Active, v.QR)
 	if e != nil {
 		fail(w, 500, "保存失败")
 		return

@@ -1,5 +1,7 @@
 # 共用 novel-tts Bot
 
+礼品卡服务本身使用 Go。`novel_tts_gc.py` 是放入 novel-tts Python 后端的接入模块，不由本项目运行，也不要求礼品卡服务安装 Python。
+
 本项目不注册 Telegram Webhook，现有 novel-tts Webhook 保持不变。
 
 1. 将 `novel_tts_gc.py` 复制到 `novel-tts/backend/`。

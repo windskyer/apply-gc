@@ -34,7 +34,7 @@
 
 ```sh
 make init
-# 编辑 .env：填写 MySQL、TG、SMTP；三个密钥已自动生成。
+# 编辑 .env：填写 MySQL、TG、Resend；三个密钥已自动生成。
 # 放入收款码 web/qr.jpg，先创建独立 applygc 数据库和账号。
 make deploy
 ```
@@ -95,6 +95,6 @@ Nginx 配置 [gc.conf](deploy/nginx/gc.conf) 已按现有 9443 / FRP 拓扑配�
 
 已实现商品管理、库存加密导入、下单预留、人工确认、自动发卡、邮件交付、邮箱验证码查询和任务重试。数据库中只保存订单访问凭证摘要；卡密使用 AES-256-GCM 加密。
 
-尚未实现退款记录、补货订单、超时付款补确认、后台多账号及二次验证。Telegram 处理后原消息暂不自动更新。生产环境首次启用前，需要完成真实 MySQL、SMTP、微信收款和 Telegram 的端到端验收。
+尚未实现退款记录、补货订单、超时付款补确认、后台多账号及二次验证。Telegram 处理后原消息暂不自动更新。生产环境首次启用前，需要完成真实 MySQL、Resend、微信收款和 Telegram 的端到端验收。
 
 初始 `-migrate` 只创建缺失的表，不升级已有表结构，不迁移旧 PostgreSQL 数据。数据库和卡密加密密钥必须独立备份。

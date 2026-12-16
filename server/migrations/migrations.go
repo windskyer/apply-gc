@@ -6,6 +6,8 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
+ "errors"
+ "github.com/go-sql-driver/mysql"
 )
 
 //go:embed 001_init.sql
@@ -22,5 +24,11 @@ func Apply(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("migration statement %d: %w", i+1, e)
 		}
 	}
-	return nil
+ // Duplicate-column errors make these upgrades safe to retry after MySQL DDL autocommits.
+ for _, table := range []string{"products", "orders"} {
+  _, err := db.ExecContext(ctx, "ALTER TABLE " + table + " ADD COLUMN payment_qr VARCHAR(255) NOT NULL DEFAULT ''")
+  var mysqlErr *mysql.MySQLError
+  if err != nil && !(errors.As(err, &mysqlErr) && mysqlErr.Number == 1060) { return fmt.Errorf("payment QR migration: %w", err) }
+ }
+ return nil
 }

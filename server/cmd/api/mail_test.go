@@ -1,0 +1,52 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+type mailTransport func(*http.Request) (*http.Response, error)
+
+func (f mailTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestResendMail(t *testing.T) {
+	t.Setenv("RESEND_API_KEY", "test-key")
+	t.Setenv("RESEND_FROM_EMAIL", "GC <noreply@flftuu.com>")
+	old := mailClient
+	t.Cleanup(func() { mailClient = old })
+	for _, status := range []int{200, 401, 429, 500} {
+		mailClient = &http.Client{Transport: mailTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.String() != "https://api.resend.com/emails" || r.Method != "POST" || r.Header.Get("Authorization") != "Bearer test-key" || r.Header.Get("Content-Type") != "application/json" {
+				t.Fatal("invalid Resend request")
+			}
+			var payload struct {
+				From    string
+				To      []string
+				Subject string
+				Text    string
+			}
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload.From != "GC <noreply@flftuu.com>" || len(payload.To) != 1 || payload.To[0] != "buyer@example.com" || payload.Subject != "验证码" || payload.Text != "123456" {
+				t.Fatalf("unexpected payload: %+v", payload)
+			}
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"id":"test"}`))}, nil
+		})}
+		err := sendMail(context.Background(), "buyer@example.com", "验证码", "123456")
+		if (err != nil) != (status != 200) {
+			t.Fatalf("status %d: %v", status, err)
+		}
+	}
+	t.Setenv("RESEND_API_KEY", "")
+	if mailConfigured() {
+		t.Fatal("mail enabled without API key")
+	}
+	if sendMail(context.Background(), "buyer@example.com", "验证码", "123456") == nil {
+		t.Fatal("missing configuration accepted")
+	}
+}

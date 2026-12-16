@@ -27,8 +27,8 @@ class DeploymentScripts(unittest.TestCase):
                         CALL_LOG=str(self.root / "calls"), CARD_ENCRYPTION_KEY="a" * 64,
                         ADMIN_TOKEN="b" * 64, GC_CALLBACK_SECRET="c" * 64,
                         MYSQL_PASSWORD="test-password", TG_BOT_TOKEN="test-token",
-                        TG_CHAT_ID="-1", TG_ADMIN_IDS="1", SMTP_HOST="mail.example.test",
-                        SMTP_FROM="shop@example.test")
+                        TG_CHAT_ID="-1", TG_ADMIN_IDS="1", RESEND_API_KEY="test-key",
+                        RESEND_FROM_EMAIL="shop@example.test")
         self.executable("docker", """#!/usr/bin/env python3
 import os, subprocess, sys
 args=sys.argv[1:]

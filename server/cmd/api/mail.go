@@ -1,78 +1,61 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
-	"net"
 	"net/http"
 	"net/mail"
-	"net/smtp"
 	"strings"
 	"time"
 )
 
-func sendMail(to, subject, body string) error {
-	host, port, user, pass, from := env("SMTP_HOST"), env("SMTP_PORT"), env("SMTP_USER"), env("SMTP_PASSWORD"), env("SMTP_FROM")
-	if host == "" || from == "" {
-		return errors.New("SMTP not configured")
+var mailClient = &http.Client{Timeout: 20 * time.Second}
+
+func mailConfigured() bool {
+	return env("RESEND_API_KEY") != "" && env("RESEND_FROM_EMAIL") != ""
+}
+
+func sendMail(ctx context.Context, to, subject, body string) error {
+	if !mailConfigured() {
+		return errors.New("Resend not configured")
 	}
-	if port == "" {
-		port = "587"
-	}
-	for _, s := range []string{to, from, subject} {
-		if strings.ContainsAny(s, "\r\n") {
+	from := env("RESEND_FROM_EMAIL")
+	for _, value := range []string{to, from, subject} {
+		if strings.ContainsAny(value, "\r\n") {
 			return errors.New("invalid email header")
 		}
 	}
-	sender, e := mail.ParseAddress(from)
-	if e != nil {
-		return errors.New("invalid SMTP_FROM address")
+	if _, err := mail.ParseAddress(from); err != nil {
+		return errors.New("invalid RESEND_FROM_EMAIL address")
 	}
-	conn, e := net.DialTimeout("tcp", net.JoinHostPort(host, port), 10*time.Second)
-	if e != nil {
-		return e
+	payload, err := json.Marshal(map[string]any{"from": from, "to": []string{to}, "subject": subject, "text": body})
+	if err != nil {
+		return err
 	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(20 * time.Second))
-	c, e := smtp.NewClient(conn, host)
-	if e != nil {
-		return e
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.resend.com/emails", bytes.NewReader(payload))
+	if err != nil {
+		return err
 	}
-	defer c.Close()
-	if e = c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); e != nil {
-		return e
+	req.Header.Set("Authorization", "Bearer "+env("RESEND_API_KEY"))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := mailClient.Do(req)
+	if err != nil {
+		return err
 	}
-	if user != "" {
-		if e = c.Auth(smtp.PlainAuth("", user, pass, host)); e != nil {
-			return e
-		}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("Resend send failed: HTTP %d", resp.StatusCode)
 	}
-	if e = c.Mail(sender.Address); e != nil {
-		return e
-	}
-	if e = c.Rcpt(to); e != nil {
-		return e
-	}
-	w, e := c.Data()
-	if e != nil {
-		return e
-	}
-	_, e = fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s", from, to, subject, body)
-	if e != nil {
-		return e
-	}
-	if e = w.Close(); e != nil {
-		return e
-	}
-	return c.Quit()
+	return nil
 }
 func (a *app) sendCode(w http.ResponseWriter, r *http.Request) {
-	if env("SMTP_HOST") == "" {
+	if !mailConfigured() {
 		fail(w, 503, "邮件服务尚未配置，请联系商家")
 		return
 	}
@@ -123,7 +106,7 @@ func (a *app) sendCode(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "提交失败")
 		return
 	}
-	if e = sendMail(v.Email, "GC order verification code", "您的订单查询验证码："+code+"\n10 分钟有效。请勿向他人透露。"); e != nil {
+	if e = sendMail(ctx, v.Email, "GC order verification code", "您的订单查询验证码："+code+"\n10 分钟有效。请勿向他人透露。"); e != nil {
 		fail(w, 502, "邮件发送失败，请稍后再试")
 		return
 	}
@@ -200,7 +183,7 @@ func (a *app) verifyCode(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, out)
 }
 func (a *app) sendMailJob(ctx context.Context) {
-	if env("SMTP_HOST") == "" {
+	if !mailConfigured() {
 		return
 	}
 	tx, e := a.db.BeginTx(ctx, nil)
@@ -237,7 +220,7 @@ func (a *app) sendMailJob(ctx context.Context) {
 	if e != nil {
 		return
 	}
-	e = sendMail(email, "GC gift card delivery", "订单 "+id+" 已确认收款。\n礼品卡兑换码：\n"+strings.Join(codes, "\n")+"\n请妥善保管，请勿转发此邮件。")
+	e = sendMail(ctx, email, "GC gift card delivery", "订单 "+id+" 已确认收款。\n礼品卡兑换码：\n"+strings.Join(codes, "\n")+"\n请妥善保管，请勿转发此邮件。")
 	_, err := tx.ExecContext(ctx, `UPDATE jobs SET done=?,attempts=attempts+1,next_at=now()+INTERVAL 5 MINUTE WHERE id=?`, e == nil, jid)
 	if err == nil {
 		tx.Commit()

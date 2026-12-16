@@ -21,4 +21,4 @@ awk '
 ' .env.example > "$pending"
 # Atomic creation without overwriting another process's configuration.
 ln "$pending" .env
-echo '已创建 .env，三个密钥已生成。请填写 MySQL、TG、SMTP，放入 web/qr.jpg，然后 make deploy。'
+echo '已创建 .env，三个密钥已生成。请填写 MySQL、TG、Resend，放入 web/qr.jpg，然后 make deploy。'

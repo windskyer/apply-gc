@@ -24,13 +24,13 @@
 python3 -m unittest discover -s deploy/tests -v
 ```
 
-测试覆盖发布成功、构建失败不继续启动、非法版本拒绝、缺少收款码、占位配置拒绝、备份失败清理和输出不泄露密钥。Nginx 域名已配置为 `gc.flftuu.com`。真实 MySQL / Nginx / SMTP / Telegram 的验证按生产部署文档执行。
+测试覆盖发布成功、构建失败不继续启动、非法版本拒绝、缺少收款码、占位配置拒绝、备份失败清理和输出不泄露密钥。Nginx 域名已配置为 `gc.flftuu.com`。真实 MySQL / Nginx / Resend / Telegram 的验证按生产部署文档执行。
 
 日常操作优先使用根目录 `Makefile`：`make init`、`make deploy`、`make logs`、`make status`、`make stop`。发布成功后自动记录镜像版本到 `.env`。
 
 ## 已生成的私密配置
 
-本地配置完成后，`.env` 保存应用密码、密钥及复用的 TG / SMTP 凭证；`.mysql-admin.cnf` 保存用于初始化的现有 MySQL 管理凭证；`.mysql-init.sql` 包含新账号密码。三个文件权限均为 600，均已排除出 Git 和镜像构建上下文。
+本地配置完成后，`.env` 保存应用密码、密钥及复用的 TG / Resend 凭证；`.mysql-admin.cnf` 保存用于初始化的现有 MySQL 管理凭证；`.mysql-init.sql` 包含新账号密码。三个文件权限均为 600，均已排除出 Git 和镜像构建上下文。
 
 将这些文件通过可信渠道安全传到同一服务器的项目根目录后，执行 `make db-init`、`make deploy`。生成配置不等于已在远端创建数据库；数据库初始化使用现有管理员权限，不修改 novel-tts 业务库，不覆盖已存在用户的密码。若同名用户已经存在且密码不同，必须先核对该用户用途。
 
