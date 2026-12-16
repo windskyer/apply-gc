@@ -141,7 +141,7 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	var price int64
 	var qr string
-	e = tx.QueryRowContext(ctx, `SELECT price_cents,payment_qr FROM products WHERE id=? AND active FOR SHARE`, v.ProductID).Scan(&price, &qr)
+	e = tx.QueryRowContext(ctx, `SELECT price_cents,payment_qr FROM products WHERE id=? AND active LOCK IN SHARE MODE`, v.ProductID).Scan(&price, &qr)
 	if errors.Is(e, sql.ErrNoRows) {
 		logFailure("product_unavailable", e)
 		fail(w, 400, "商品不可购买")
