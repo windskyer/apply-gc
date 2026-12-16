@@ -3,9 +3,16 @@
 # 更新前备份数据库，保留旧镜像。
 set -eu
 cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-[ "$#" -eq 1 ] || { echo '用法：deploy/release.sh 版本号' >&2; exit 1; }
-case "$1" in ""|*[!a-zA-Z0-9_.-]*|[.-]*) echo '镜像版本号无效' >&2; exit 1;; esac
-export APP_VERSION="$1"
+[ "$#" -le 1 ] || { echo '用法：deploy/release.sh [版本号]' >&2; exit 1; }
+version=${1:-}
+if [ -z "$version" ]; then
+    # Let Compose parse dotenv quoting and environment overrides; never source .env.
+    compose_environment=$(docker compose config --environment)
+    version=$(printf '%s\n' "$compose_environment" | sed -n 's/^APP_VERSION=//p')
+    unset compose_environment
+fi
+case "$version" in ""|*[!a-zA-Z0-9_.-]*|[.-]*) echo '请在 .env 中设置有效的 APP_VERSION，或指定 VERSION。' >&2; exit 1;; esac
+export APP_VERSION="$version"
 docker compose build apply-gc
 ./deploy/preflight.sh
 docker compose run --rm --no-deps apply-gc ./api -migrate

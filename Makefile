@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-VERSION ?= release-$(shell date -u +%Y%m%dT%H%M%SZ)
+VERSION ?=
 TAIL ?= 100
 
 .PHONY: help init deploy build check migrate up down stop restart logs status health test frontend
@@ -9,7 +9,7 @@ help:
 	  '首次部署：' \
 	  '  make init                 创建 .env 并自动生成两个密钥，保留已有配置' \
 	  '  编辑 .env，创建 MySQL 数据库' \
-	  '  make deploy               构建、检查、初始化表、启动并检查健康' \
+	  '  make deploy               使用 APP_VERSION 构建、检查、初始化表并启动' \
 	  '' \
 	  '常用命令：' \
 	  '  make deploy VERSION=v0.1.0  指定版本发布' \
