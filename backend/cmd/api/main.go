@@ -639,7 +639,10 @@ func main() {
 	mux.HandleFunc("POST /api/admin/orders/{id}/send-mail", a.adminOnly(a.resendOrderMail))
 	mux.HandleFunc("POST /api/admin/orders/{id}/delete", a.adminOnly(a.deleteOrder))
 	mux.HandleFunc("POST /api/admin/review", a.adminOnly(a.reviewHTTP))
-	mux.Handle("/", http.FileServer(http.Dir("../web")))
+	mux.HandleFunc("POST /api/admin/payment-qr", a.adminOnly(a.uploadPaymentQR))
+	static := http.FileServer(http.Dir("../web"))
+	mux.Handle("GET /qr/{file}", a.paymentQRImage(static))
+	mux.Handle("/", static)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.db.PingContext(r.Context()); err != nil {
 			logging.From(r.Context()).Error("database.health_failed", "error", err)

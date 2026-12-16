@@ -5,7 +5,8 @@ export type Order = { id: string; email: string; product: string; quantity: numb
 export type AdminOrder = Pick<Order, 'id' | 'email' | 'amount_cents' | 'payment_status' | 'delivery_status'> & { created_at: string; mail_status: string };
 export class AdminSessionExpired extends Error {}
 export async function api<T>(path: string, body?: unknown, token?: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(path, { signal, method: body === undefined ? 'GET' : 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(path.startsWith('/api/admin/') ? { 'X-GC-Admin': '1' } : token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const image = body instanceof Blob;
+  const response = await fetch(path, { signal, method: body === undefined ? 'GET' : 'POST', cache: 'no-store', headers: { 'Content-Type': image ? body.type : 'application/json', ...(path.startsWith('/api/admin/') ? { 'X-GC-Admin': '1' } : token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body === undefined ? {} : { body: image ? body : JSON.stringify(body) }) });
   const data = await response.json().catch(() => { throw new Error('服务暂时不可用，请稍后重试'); });
   if (response.status === 401 && path.startsWith('/api/admin/') && path !== '/api/admin/login') throw new AdminSessionExpired(data.error);
   if (!response.ok) throw new Error(data.error || '请求失败，请重试');

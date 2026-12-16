@@ -1,7 +1,7 @@
 'use client';
 import { useAutoRefresh } from '@/lib/use-auto-refresh';
-import { useEffect, useState } from 'react';
-import { ArrowLeft, Box, Check, ClipboardList, Gift, KeyRound, LayoutDashboard, LogOut, PackagePlus, RefreshCw, Search, ShieldCheck, Wallet, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Box, Check, ClipboardList, Eye, EyeOff, Gift, KeyRound, LayoutDashboard, LogOut, PackagePlus, RefreshCw, Search, ShieldCheck, Wallet, Upload, Trash2, X } from 'lucide-react';
 import { Brand } from '@/components/brand';
 import { AdminOrder, AdminProduct, AdminSessionExpired, api, date, deliveryStatus, message, money, status } from '@/lib/api';
 type Tab = 'orders' | 'products' | 'inventory' | 'stock';
@@ -11,9 +11,27 @@ async function savePassword(id: string, password: string) {
  if (Password && navigator.credentials) await navigator.credentials.store(new Password({ id, password }));
 }
 
+function summarizeCodes(input: string) {
+ const seen = new Map<string, number>();
+ const rows = input.split('\n').flatMap((line, index) => {
+  const code = line.trim();
+  if (!code) return [];
+  const key = code.toUpperCase();
+  const first = seen.get(key);
+  if (!first) seen.set(key, index + 1);
+  const chars = Array.from(code);
+  const suffix = chars.length >= 8 ? chars.slice(-4).join('') : '';
+  return [{ code, line: index + 1, first, length: chars.length, masked: '••••' + suffix }];
+ });
+ return { rows, unique: seen.size, duplicates: rows.length - seen.size };
+}
+
 export default function Admin() {
+ const qrFile = useRef<HTMLInputElement>(null);
+ const [uploading, setUploading] = useState(false);
  const [username, setUsername] = useState('');
  const [loggedIn, setLoggedIn] = useState(false), [checking, setChecking] = useState(true);
+ const [showPassword, setShowPassword] = useState(false);
  const [remember, setRemember] = useState(false), [credential, setCredential] = useState(''), [tab, setTab] = useState<Tab>('orders');
  const [orders, setOrders] = useState<AdminOrder[]>([]), [products, setProducts] = useState<AdminProduct[]>([]), [product, setProduct] = useState(blank);
  const [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [inventoryProduct, setInventoryProduct] = useState(''), [codes, setCodes] = useState('');
@@ -66,9 +84,27 @@ export default function Admin() {
  }
  function resetAdmin() { setLoggedIn(false); setRemember(false); setTab('orders'); setQuery(''); setFilter('all'); setInventoryProduct(''); setCredential(''); setOrders([]); setProducts([]); setCodes(''); setProduct(blank); setReview(null); setDeleteTarget(null); setNotice(''); }
  const visible = orders.filter(o => (filter === 'all' || o.payment_status === filter) && `${o.id} ${o.email}`.toLowerCase().includes(query.toLowerCase()));
+ function uploadQR(file: File) {
+  if (!['image/png', 'image/jpeg'].includes(file.type)) {
+   setNotice('请选择 PNG 或 JPG 图片');
+   return;
+  }
+  if (file.size > 1024 * 1024) {
+   setNotice('图片不能超过 1 MB');
+   return;
+  }
+  setUploading(true);
+  void run(async () => {
+   const { path } = await api<{path: string}>('/api/admin/payment-qr', file);
+   setProduct(previous => ({...previous, payment_qr: path}));
+   setNotice('收款码已上传，请核对预览并保存商品');
+  }).finally(() => setUploading(false));
+ }
  function editProduct(p: AdminProduct) { setProduct({id:p.id,name:p.name,face_usd:String(p.face_usd),price:(p.price_cents/100).toFixed(2),payment_qr:p.payment_qr,active:p.active}); setTab('products'); }
  const inventoryTotals = products.reduce((sum,p) => ({available:sum.available+p.stock,reserved:sum.reserved+p.reserved,delivered:sum.delivered+p.delivered,total:sum.total+p.total}),{available:0,reserved:0,delivered:0,total:0});
  const reviewCount = orders.filter(o => o.payment_status === 'review').length;
+ const batch = useMemo(() => summarizeCodes(codes), [codes]);
+ const selectedProduct = products.find(p => p.id === inventoryProduct);
  if (checking) return <main className="admin-login"><p role="status">正在检查登录状态…</p></main>;
  if (!loggedIn) return (
   <main className="admin-login">
@@ -81,6 +117,7 @@ export default function Admin() {
      e.preventDefault();
      if (busy) return;
      void run(async () => {
+      setShowPassword(false);
       const account = username.trim().toLowerCase();
       await api('/api/admin/login', { username: account, password: credential, remember });
       setCredential('');
@@ -93,7 +130,15 @@ export default function Admin() {
      });
     }}>
     <label>管理员邮箱<input type="email" required pattern=".+@.+[.].+" autoComplete="username" name="username" placeholder="输入管理员邮箱" value={username} readOnly={busy} onChange={e => { setUsername(e.target.value); setNotice(''); }}/></label>
-    <label>管理员密码<input type="password" required autoComplete="current-password" name="password" placeholder="输入管理员密码（至少 8 位）" value={credential} readOnly={busy} onChange={e => { setCredential(e.target.value); setNotice(''); }}/></label>
+    <label htmlFor="admin-password">管理员密码</label>
+    <div className="password-field">
+     <input id="admin-password" type={showPassword ? 'text' : 'password'} required autoComplete="current-password" name="password" placeholder="输入管理员密码（至少 8 位）" value={credential} readOnly={busy} onChange={e => { setCredential(e.target.value); setNotice(''); }}/>
+     <button type="button" className="password-toggle" disabled={busy}
+      aria-label={showPassword ? '隐藏密码' : '显示密码'}
+      onClick={() => setShowPassword(visible => !visible)}>
+      {showPassword ? <EyeOff size={18}/> : <Eye size={18}/>}
+     </button>
+    </div>
     <label className="remember-login">
      <input type="checkbox" checked={remember} disabled={busy} onChange={e => setRemember(e.target.checked)}/>
      保存密码并保持登录 7 天
@@ -108,7 +153,50 @@ export default function Admin() {
  return <div className="admin-shell"><aside className="sidebar"><Brand/><span className="sidebar-caption">商家工作台</span><nav>{[{id:'orders',label:'订单管理',icon:ClipboardList},{id:'products',label:'商品设置',icon:Gift},{id:'inventory',label:'库存导入',icon:PackagePlus},{id:'stock',label:'库存概览',icon:Box}].map(item => <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id as Tab)}><item.icon size={19}/>{item.label}{item.id === 'orders' && reviewCount > 0 && <span className="nav-count">{reviewCount}</span>}</button>)}</nav><div className="sidebar-bottom"><ShieldCheck size={20}/><p>操作完成后请退出<br/>以结束当前会话</p><a href="/"><ArrowLeft size={15}/>返回商城</a></div></aside><div className="admin-content"><header className="admin-header"><span><LayoutDashboard size={17}/> 工作台 <span className="muted">/</span> {({orders:'订单管理',products:'商品设置',inventory:'库存导入',stock:'库存概览'})[tab]}</span><div><span className="connection online">已验证身份</span><button className="text-button" disabled={busy} onClick={logout}><LogOut size={15}/>退出</button></div></header><main className="admin-main"><div className="section-heading"><div><div className="eyebrow">GC MERCHANT CONSOLE</div><h1>{({orders:'每一笔订单，清晰掌握。',products:'让好礼，准备就绪。',inventory:'为下一份心意备货。',stock:'每种库存，一目了然。'})[tab]}</h1><p className="muted">{({orders:'核对实际到账后，确认收款并交付兑换码。',products:'按商品设置面额、售价与专属收款码。',inventory:'兑换码一行一个，整批加密导入。',stock:'按商品查看可售、锁定和已发库存，及时补货。'})[tab]}</p></div><button className="button secondary" disabled={busy} onClick={() => void run(() => load())}><RefreshCw size={16} className={busy ? 'spin' : ''}/>刷新数据</button></div>{tab === 'orders' && <div className="stat-grid"><div><span>最近订单 <ClipboardList size={17}/></span><b>{orders.length}</b><small>最近 200 笔以内</small></div><div><span>待人工核实 <Wallet size={17}/></span><b className="amber">{reviewCount}</b><small>请先核对微信收款记录</small></div><div><span>近期已交付订单 <Check size={17}/></span><b>{orders.filter(o => o.delivery_status === 'delivered').length}</b><small>当前列表内，最近 200 笔订单</small></div><div><span>在售商品 <Box size={17}/></span><b>{products.filter(p => p.active).length}</b><small>共 {products.length} 类商品，含已下架</small></div></div>}
  {tab === 'stock' && <section className="inventory-overview" aria-labelledby="inventory-overview-title"><div className="stat-grid inventory-stats"><div><span>可售库存 <Box size={17}/></span><b>{inventoryTotals.available}<em>张</em></b><small>含已下架商品的未分配库存</small></div><div><span>锁定库存 <Wallet size={17}/></span><b className="amber">{inventoryTotals.reserved}<em>张</em></b><small>订单占用，尚未发卡</small></div><div><span>累计已发 <Check size={17}/></span><b>{inventoryTotals.delivered}<em>张</em></b><small>已交付客户的兑换码</small></div><div><span>累计导入 <PackagePlus size={17}/></span><b>{inventoryTotals.total}<em>张</em></b><small>可售 + 锁定 + 已发</small></div></div><div className="admin-panel"><div className="table-toolbar"><div><h2 id="inventory-overview-title">各类型库存 <span>{products.length}</span></h2></div><span className="inventory-hint">包含已下架商品 · 点击刷新更新</span></div><div className="table-scroll"><table><thead><tr><th>商品 / 面额</th><th>状态</th><th>售价</th><th>可售</th><th>锁定</th><th>已发</th><th>累计导入</th><th>收款码</th><th>操作</th></tr></thead><tbody>{products.map(p => <tr key={p.id}><td><b>{p.name}</b><small>{p.id} · ${p.face_usd}</small></td><td><span className={`badge ${p.active ? 'confirmed' : ''}`}>{p.active ? '已上架' : '已下架'}</span></td><td>¥ {money(p.price_cents)}</td><td><strong className={p.stock === 0 ? 'danger' : ''}>{p.stock} 张</strong>{p.stock === 0 && <small>缺货</small>}</td><td>{p.reserved} 张</td><td>{p.delivered} 张</td><td>{p.total} 张</td><td><span className={`badge ${p.payment_qr ? 'confirmed' : 'rejected'}`}>{p.payment_qr ? '已配置' : '未配置'}</span></td><td><div className="row-actions"><button className="text-button" disabled={busy} onClick={() => editProduct(p)}>编辑</button><button className="text-button" disabled={busy} onClick={() => {setInventoryProduct(p.id);setTab('inventory');}}>补货</button></div></td></tr>)}</tbody></table>{products.length === 0 && <div className="empty-state"><Gift/><p>暂无商品，请先到商品设置添加。</p></div>}</div><p className="inventory-legend">可售：未分配兑换码；锁定：已被订单占用但尚未发卡；已发：已交付兑换码。订单过期或审核拒绝后，锁定库存会释放。</p></div></section>}
  {tab === 'orders' && <section className="admin-panel"><div className="table-toolbar"><h2>最近订单 <span>{orders.length}</span></h2><div><label className="search-field"><Search size={16}/><input aria-label="搜索订单或邮箱" placeholder="搜索订单号 / 邮箱" value={query} onChange={e => setQuery(e.target.value)}/></label><select aria-label="按付款状态筛选" value={filter} onChange={e => setFilter(e.target.value)}>{['all','review','pending','confirmed','rejected','expired'].map(s => <option key={s} value={s}>{s === 'all' ? '全部状态' : status(s)}</option>)}</select></div></div><div className="table-scroll"><table><thead><tr><th>订单 / 创建时间</th><th>购买邮箱</th><th>金额</th><th>付款状态</th><th>交付状态</th><th>发卡邮件</th><th>操作</th></tr></thead><tbody>{visible.map(o => <tr key={o.id}><td><b className="mono">{o.id}</b><small>{date(o.created_at)}</small></td><td>{o.email}</td><td className="nowrap">¥ {money(o.amount_cents)}</td><td><span className={`badge ${o.payment_status}`}>{status(o.payment_status)}</span></td><td><span className={`badge ${o.delivery_status}`}>{deliveryStatus(o.delivery_status)}</span></td><td><span className={`badge ${o.mail_status === 'sent' ? 'confirmed' : o.mail_status === 'retrying' || o.mail_status === 'unconfigured' ? 'rejected' : ''}`}>{({sent:'已提交邮件服务',queued:'等待发送',retrying:'发送失败，待重试',not_queued:'尚未发送',not_ready:'待确认收款',unconfigured:'邮件服务未配置'})[o.mail_status] || '尚未发送'}</span></td><td><div className="row-actions">{o.payment_status === 'confirmed' && o.delivery_status === 'delivered' && <button disabled={busy} className="text-button" onClick={() => setReview({id:o.id,action:'mail'})}>{o.mail_status === 'sent' ? '重发邮件' : '发送邮件'}</button>}{o.payment_status === 'review' && <><button disabled={busy} className="text-button" onClick={() => setReview({ id:o.id,action:'confirm' })}>确认收款</button><button disabled={busy} className="text-button danger" onClick={() => setReview({ id:o.id,action:'reject' })}>未收到款</button></>}<button disabled={busy || !['confirmed','rejected','expired'].includes(o.payment_status)} title={['confirmed','rejected','expired'].includes(o.payment_status) ? '从后台列表删除' : '请先处理订单后再删除'} className="text-button danger" onClick={() => setDeleteTarget(o)}><Trash2 size={14}/>删除</button></div></td></tr>)}</tbody></table>{!visible.length && <div className="empty-state"><ClipboardList/><h3>{orders.length ? '没有匹配的订单' : '还没有订单'}</h3><p>{orders.length ? '试试其他关键词或付款状态。' : '买家创建订单后，会在这里展示。'}</p></div>}</div></section>}
- {tab === 'products' && <div className="admin-form-grid"><section className="admin-panel padded"><h2>{product.id ? '商品配置' : '添加商品'}</h2><p className="field-note">相同商品 ID 会更新已有商品，包括已下架商品。</p><form className="stack-form" onSubmit={e => { e.preventDefault(); void run(async () => { await api('/api/admin/products', { id:product.id,name:product.name,face_usd:Number(product.face_usd),price_cents:Math.round(Number(product.price)*100),active:product.active,payment_qr:product.payment_qr }); await load(); setNotice('商品已保存'); }); }}><label>商品 ID<input required placeholder="例如 us25" value={product.id} onChange={e => setProduct({...product,id:e.target.value})}/></label><label>商品名称<input required placeholder="Apple 美区 $25 礼品卡" value={product.name} onChange={e => setProduct({...product,name:e.target.value})}/></label><div className="two-fields"><label>美元面额（USD）<input required type="number" min="1" step="1" value={product.face_usd} onChange={e => setProduct({...product,face_usd:e.target.value})}/></label><label>人民币售价（元）<input required type="number" min="0.01" step="0.01" max="1000000" value={product.price} onChange={e => setProduct({...product,price:e.target.value})}/></label></div><label>商品收款码路径<input required placeholder="/qr/us25.png" pattern="/qr/[A-Za-z0-9_\-]+\.(jpg|jpeg|png|webp)" value={product.payment_qr} onChange={e => setProduct({...product,payment_qr:e.target.value})}/></label><p className="field-note">先将图片部署到 web/qr/，填写对应的 /qr/ 图片地址。</p><label className="checkbox-label"><input type="checkbox" checked={product.active} onChange={e => setProduct({...product,active:e.target.checked})}/>上架商品</label><div className="row-actions"><button className="button primary" disabled={busy}>保存商品</button><button type="button" className="button secondary" onClick={() => setProduct(blank)}>清空表单</button></div></form></section><section className="admin-panel padded"><h2>全部商品</h2><p className="field-note">点击商品编辑，库存来自未分配的兑换码。</p>{products.length ? products.map(p => <button key={p.id} className="admin-product" onClick={() => setProduct({id:p.id,name:p.name,face_usd:String(p.face_usd),price:(p.price_cents/100).toFixed(2),payment_qr:p.payment_qr,active:p.active})}><span className="mini-gift"><Gift size={21}/></span><span><b>{p.name}</b><small>{p.id} · ${p.face_usd} · 可售 {p.stock} / 锁定 {p.reserved} / 已发 {p.delivered} · {p.active ? '已上架' : '已下架'}</small></span><strong>¥ {money(p.price_cents)}</strong></button>) : <div className="empty-state"><Gift/><p>暂无在售商品，请先添加。</p></div>}</section></div>}
- {tab === 'inventory' && <div className="admin-form-grid"><section className="admin-panel padded"><h2>批量导入兑换码</h2><form className="stack-form" onSubmit={e => { e.preventDefault(); void run(async () => { const result = await api<{imported:number}>('/api/admin/cards',{product_id:inventoryProduct,codes:codes.split('\n').map(s => s.trim()).filter(Boolean)}); setCodes(''); await load(); setNotice(`成功导入 ${result.imported} 张兑换码`); }); }}><label>商品 ID<input required list="product-ids" placeholder="选择或输入商品 ID" value={inventoryProduct} onChange={e => setInventoryProduct(e.target.value)}/><datalist id="product-ids">{products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</datalist></label><label>兑换码<textarea rows={10} required placeholder={'每行一个兑换码\nXXXX-XXXX-XXXX\nXXXX-XXXX-XXXX'} value={codes} onChange={e => setCodes(e.target.value)}/></label>{products.find(p => p.id === inventoryProduct) && <p className="field-note">所选商品：{products.find(p => p.id === inventoryProduct)?.name} · 当前可售 {products.find(p => p.id === inventoryProduct)?.stock} 张</p>}<p className="field-note">当前 {codes.split('\n').filter(s => s.trim()).length} 条 · 请核对商品 ID 和兑换码后导入。</p><button className="button primary" disabled={busy}><PackagePlus size={17}/>加密导入库存</button></form></section><section className="inventory-help"><ShieldCheck size={36}/><h2>妥善保管每一份心意</h2><p>兑换码由服务端加密保存。重复兑换码或不存在的商品会导致整批导入失败，请修正后重新提交。</p><p>导入后，可前往“库存概览”查看各商品的可售数量和累计导入数量。</p></section></div>}
+ {tab === 'products' && <div className="admin-form-grid"><section className="admin-panel padded"><h2>{product.id ? '商品配置' : '添加商品'}</h2><p className="field-note">相同商品 ID 会更新已有商品，包括已下架商品。</p><form className="stack-form" onSubmit={e => { e.preventDefault(); void run(async () => { await api('/api/admin/products', { id:product.id,name:product.name,face_usd:Number(product.face_usd),price_cents:Math.round(Number(product.price)*100),active:product.active,payment_qr:product.payment_qr }); await load(); setNotice('商品已保存'); }); }}><label>商品 ID<input required placeholder="例如 us25" value={product.id} onChange={e => setProduct({...product,id:e.target.value})}/></label><label>商品名称<input required placeholder="Apple 美区 $25 礼品卡" value={product.name} onChange={e => setProduct({...product,name:e.target.value})}/></label><div className="two-fields"><label>美元面额（USD）<input required type="number" min="1" step="1" value={product.face_usd} onChange={e => setProduct({...product,face_usd:e.target.value})}/></label><label>人民币售价（元）<input required type="number" min="0.01" step="0.01" max="1000000" value={product.price} onChange={e => setProduct({...product,price:e.target.value})}/></label></div>
+ <div className="qr-field">
+  <label htmlFor="payment-qr">商品收款码路径</label>
+  <div className="qr-path">
+   <input id="payment-qr" readOnly={uploading} required placeholder="/qr/us25.png" pattern="/qr/[A-Za-z0-9_\-]+\.(jpg|jpeg|png|webp)" value={product.payment_qr} onChange={e => setProduct({...product,payment_qr:e.target.value})}/>
+   <button type="button" disabled={busy} onClick={() => qrFile.current?.click()}>
+    <Upload size={16}/>{uploading ? '上传中…' : '上传图片'}
+   </button>
+  </div>
+  <input hidden ref={qrFile} type="file" aria-label="选择收款码图片" accept="image/png,image/jpeg" onChange={e => {
+   const file = e.target.files?.[0];
+   e.target.value = '';
+   if (file) uploadQR(file);
+  }}/>
+  <p>支持 PNG、JPG，最大 1 MB。也可手动填写 /qr/ 路径。</p>
+  {/^\/qr\/[A-Za-z0-9_-]+\.(png|jpe?g|webp)$/.test(product.payment_qr) &&
+   <a href={product.payment_qr} target="_blank" rel="noopener noreferrer">
+    <img src={product.payment_qr} alt="收款码预览"/>查看原图
+   </a>}
+ </div><label className="checkbox-label"><input type="checkbox" checked={product.active} onChange={e => setProduct({...product,active:e.target.checked})}/>上架商品</label><div className="row-actions"><button className="button primary" disabled={busy}>保存商品</button><button type="button" className="button secondary" disabled={busy} onClick={() => setProduct(blank)}>清空表单</button></div></form></section><section className="admin-panel padded"><h2>全部商品</h2><p className="field-note">点击商品编辑，库存来自未分配的兑换码。</p>{products.length ? products.map(p => <button key={p.id} className="admin-product" onClick={() => setProduct({id:p.id,name:p.name,face_usd:String(p.face_usd),price:(p.price_cents/100).toFixed(2),payment_qr:p.payment_qr,active:p.active})}><span className="mini-gift"><Gift size={21}/></span><span><b>{p.name}</b><small>{p.id} · ${p.face_usd} · 可售 {p.stock} / 锁定 {p.reserved} / 已发 {p.delivered} · {p.active ? '已上架' : '已下架'}</small></span><strong>¥ {money(p.price_cents)}</strong></button>) : <div className="empty-state"><Gift/><p>暂无在售商品，请先添加。</p></div>}</section></div>}
+ {tab === 'inventory' && <div className="admin-form-grid"><section className="admin-panel padded"><h2>批量导入兑换码</h2><form className="stack-form" onSubmit={e => { e.preventDefault(); void run(async () => { const result = await api<{imported:number}>('/api/admin/cards',{product_id:inventoryProduct,codes:batch.rows.map(row => row.code)}); setCodes(''); await load(); setNotice(`成功导入 ${result.imported} 张兑换码`); }); }}><label>商品 ID<input required list="product-ids" placeholder="选择或输入商品 ID" value={inventoryProduct} onChange={e => setInventoryProduct(e.target.value)}/><datalist id="product-ids">{products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</datalist></label><label>兑换码<textarea rows={10} required placeholder={'每行一个兑换码\nXXXX-XXXX-XXXX\nXXXX-XXXX-XXXX'} value={codes} onChange={e => setCodes(e.target.value)}/></label>{selectedProduct && <p className="field-note">所选商品：{selectedProduct.name} · 当前可售 {selectedProduct.stock} 张</p>}
+ <p className="field-note">每批最多 1,000 条，自动忽略空行。</p>
+ <button className="button primary" disabled={busy || !batch.rows.length || batch.duplicates > 0 || batch.rows.length > 1000}><PackagePlus size={17}/>加密导入库存</button></form></section><div className="inventory-side"><section className="inventory-help"><ShieldCheck size={36}/><h2>妥善保管每一份心意</h2><p>兑换码由服务端加密保存。重复兑换码或不存在的商品会导致整批导入失败，请修正后重新提交。</p><p>导入后，可前往“库存概览”查看各商品的可售数量和累计导入数量。</p></section>
+ <section className="admin-panel padded code-summary">
+  <h2>兑换码信息</h2>
+  <dl aria-live="polite">
+   <div><dt>本批输入</dt><dd>{batch.rows.length}</dd></div>
+   <div><dt>不重复的码</dt><dd>{batch.unique}</dd></div>
+   <div><dt>重复行</dt><dd className={batch.duplicates ? 'amber' : ''}>{batch.duplicates}</dd></div>
+  </dl>
+  {!batch.rows.length ? <p>输入兑换码后，这里会显示脱敏预览和字符数。</p> : <>
+   {batch.rows.length > 1000 && <p className="amber">本批超过 1,000 条，请分批导入。</p>}
+   {batch.duplicates > 0 && <p className="amber">请删除本批中的重复行后再导入。</p>}
+   <ul aria-label="兑换码脱敏预览">
+    {batch.rows.map(row => <li key={row.line}>
+     <span>第 {row.line} 行</span>
+     <code>{row.masked}</code>
+     <span>{row.length} 位</span>
+     {row.first && <span className="amber">与第 {row.first} 行重复</span>}
+    </li>)}
+   </ul>
+   <p>仅检查本批重复，已入库的兑换码在提交时核对。</p>
+  </>}
+ </section>
+ </div></div>}
  {notice && <div className="notice" role="status">{notice}<button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></div>}</main></div>{deleteTarget && <div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="delete-order-title"><button className="modal-close text-button" aria-label="关闭" disabled={busy} onClick={() => setDeleteTarget(null)}><X size={20}/></button><Trash2 size={30}/><h2 id="delete-order-title">删除这笔订单？</h2><p className="mono">{deleteTarget.id}</p><p>订单将从后台列表移除。保留付款、发卡和审核记录，买家仍可查询已交付的兑换码。</p><div className="row-actions"><button autoFocus className="button secondary" disabled={busy} onClick={() => setDeleteTarget(null)}>取消</button><button className="button primary" disabled={busy} onClick={() => void run(async () => { await api(`/api/admin/orders/${encodeURIComponent(deleteTarget.id)}/delete`,{}); setDeleteTarget(null); await load(); setNotice('订单已从后台列表删除'); })}>{busy ? '正在删除…' : '确认删除'}</button></div></section></div>}{review && <div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="review-title"><button className="modal-close text-button" aria-label="关闭" disabled={busy} onClick={() => setReview(null)}><X size={20}/></button><ShieldCheck size={30}/><h2 id="review-title">{review.action === 'mail' ? '发送礼品卡到客户邮箱？' : review.action === 'confirm' ? '确认实际到账并发卡？' : '确认未收到付款？'}</h2><p className="mono">{review.id}</p><p>{review.action === 'mail' ? '将本订单已分配的礼品卡兑换码发送到购买邮箱。重发可能使客户再次收到相同的兑换码。' : '请先核对微信收款记录、订单金额及备注，再提交审核结果。'}</p><div className="row-actions"><button className="button secondary" disabled={busy} autoFocus onClick={() => setReview(null)}>返回核对</button><button className="button primary" disabled={busy} onClick={() => void run(async () => { if (review.action === 'mail') { await api(`/api/admin/orders/${encodeURIComponent(review.id)}/send-mail`,{}); } else { await api('/api/admin/review',{order_id:review.id,action:review.action,actor:0}); } setReview(null); await load(); setNotice(review.action === 'mail' ? '发卡邮件已加入发送队列，请刷新查看状态' : '审核结果已提交'); })}>{busy ? '正在提交…' : '确认提交'}</button></div></section></div>}</div>;
 }
