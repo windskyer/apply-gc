@@ -129,3 +129,54 @@
 @media(max-width:520px){.card-dialog section{padding:18px}.card-list li{gap:2px}.card-list code{font-size:12px}}
 
 .order-filters{flex-wrap:wrap}.archive-filter{display:inline-flex;gap:6px;align-items:center;white-space:nowrap;cursor:pointer}.archive-filter input{accent-color:var(--green)}
+
+/* Stack wide admin tables when the panel has limited space. */
+.admin-panel:has(.table-scroll){container-type:inline-size}
+@container (max-width: 880px){
+  .admin-panel .table-scroll{overflow:visible}
+  .table-scroll table,.table-scroll tbody{display:block;white-space:normal}
+  .table-scroll thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .table-scroll tbody{background:#f6f8f3;padding:10px;display:grid;gap:12px}
+  .table-scroll tbody:empty{display:none}
+  .table-scroll tr{display:grid;align-items:center;min-width:0;gap:12px 6px;padding:16px;background:white;border:1px solid var(--line);border-radius:10px}
+  .table-scroll tr td{display:block;min-width:0;padding:0;border:0;overflow-wrap:anywhere;font-size:13px}
+  .table-scroll td[data-label]::before{content:attr(data-label);font-size:11px;color:var(--muted);font-weight:400}
+  .table-scroll td b{font-size:14px;font-weight:600}
+  .table-scroll td small{font-size:11px;margin-top:4px}
+  .table-scroll [data-field=title]{grid-area:title}
+  .table-scroll [data-field=price]{grid-area:price}
+  .table-scroll [data-field=actions]{grid-area:actions}
+  .table-scroll .row-actions{border-top:1px solid var(--line);padding-top:8px;gap:8px;flex-wrap:wrap}
+  .table-scroll .row-actions:empty{display:none}
+  .table-scroll .row-actions button{flex:1 1 auto;min-height:40px;justify-content:center;border-radius:7px;background:#edf4ec;font-weight:500}
+  .table-scroll .row-actions button.danger{background:#fdf1ee;color:#a64739}
+  .table-scroll .badge{font-size:11px}
+  .stock-table tr{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-areas:"title title title state" "price price qr qr" "available reserved delivered total" "actions actions actions actions"}
+  .stock-table [data-field=state]{grid-area:state;justify-self:end}
+  .stock-table [data-field=qr]{grid-area:qr;justify-self:end}
+  .stock-table td[data-field=price]::before,.stock-table td[data-field=qr]::before{margin-right:6px}
+  .stock-table [data-field=available]{grid-area:available}
+  .stock-table [data-field=reserved]{grid-area:reserved}
+  .stock-table [data-field=delivered]{grid-area:delivered}
+  .stock-table [data-field=total]{grid-area:total}
+  .stock-table td:is([data-field=available],[data-field=reserved],[data-field=delivered],[data-field=total]){text-align:center;align-self:stretch;background:#f6f8f3;padding:9px 0;border-radius:6px;font-weight:600}
+  .stock-table td:nth-child(n+4):nth-child(-n+7)::before{display:block;margin-bottom:5px}
+  .stock-table [data-field=available] small{display:none}
+  .orders-table tr{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title price" "email email" "payment delivery" "mail mail" "actions actions"}
+  .orders-table td[data-field=price]{justify-self:end;align-self:start;font-weight:600;font-size:15px;color:var(--green)}
+  .orders-table [data-field=email]{grid-area:email}
+  .orders-table [data-field=payment]{grid-area:payment}
+  .orders-table [data-field=delivery]{grid-area:delivery;justify-self:end}
+  .orders-table [data-field=mail]{grid-area:mail}
+  .orders-table td[data-label]{display:flex;align-items:center;gap:8px}
+  .orders-table td[data-label]::before{flex:none}
+  .table-toolbar .order-filters{display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .order-filters .search-field{grid-column:1/-1;grid-row:1;min-width:0}
+  .order-filters .search-field input[type],.order-filters .search-field input:not([type=checkbox]){margin:0;padding-left:34px}
+}
+@container (max-width: 340px){
+  .table-scroll tbody{padding:6px}
+  .table-scroll tr{padding:12px;column-gap:4px}
+  .stock-table td[data-field=price]::before{display:none}
+  .stock-table [data-field=state] .badge{padding:4px 5px}
+}
