@@ -95,6 +95,38 @@ func TestPurchaseTransaction(t *testing.T) {
 			t.Fatal("inventory missing product or leaked card")
 		}
 	}
+	listCards := func(product string) []cardSummary {
+		t.Helper()
+		w := httptest.NewRecorder()
+		a.adminCards(w, httptest.NewRequest("GET", "/api/admin/cards?page=1&product_id="+product, nil))
+		var page struct{ Cards []cardSummary }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || strings.Contains(w.Body.String(), "TEST-CARD") {
+			t.Fatal("invalid card listing")
+		}
+		return page.Cards
+	}
+	cardAction := func(handler http.HandlerFunc, id, product string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/api/admin/cards/", strings.NewReader(`{"product_id":"`+product+`"}`))
+		r.SetPathValue("id", id)
+		w := httptest.NewRecorder()
+		handler(w, r)
+		if w.Code != want {
+			t.Fatalf("card action status %d, want %d", w.Code, want)
+		}
+		return w.Body.String()
+	}
+	if _, e = db.ExecContext(ctx, "INSERT INTO gift_cards(product_id,ciphertext,fingerprint) VALUES('offline',?,?)", a.encrypt("DELETE-ME"), hash("DELETE-ME")); e != nil {
+		t.Fatal(e)
+	}
+	extra := listCards("offline")[0]
+	cardAction(a.deleteCard, extra.ID, "us25", 409)
+	cardAction(a.deleteCard, extra.ID, "offline", 200)
+	cardAction(a.deleteCard, extra.ID, "offline", 409)
+	firstCard := listCards("us25")[0]
+	if firstCard.Status != "available" || !strings.Contains(cardAction(a.revealCard, firstCard.ID, "us25", 200), "TEST-CARD") {
+		t.Fatal("card lookup failed")
+	}
 	checkInventory(1, 0, 0)
 	create := func() *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/api/orders", strings.NewReader(`{"product_id":"us25","email":"test@example.com","quantity":1}`))
@@ -106,6 +138,7 @@ func TestPurchaseTransaction(t *testing.T) {
 	if w.Code != 201 {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
 	}
+	cardAction(a.deleteCard, firstCard.ID, "us25", 409)
 	checkInventory(0, 1, 0)
 	var order map[string]string
 	json.Unmarshal(w.Body.Bytes(), &order)
@@ -190,6 +223,7 @@ func TestPurchaseTransaction(t *testing.T) {
 	if w.Code != 200 || len(result.Cards) != 1 || result.Cards[0] != "TEST-CARD" {
 		t.Fatalf("delivery failed: %s", w.Body.String())
 	}
+	cardAction(a.deleteCard, firstCard.ID, "us25", 409)
 	checkInventory(0, 0, 1)
 	// Confirming payment must queue and email the assigned card, with retry and resend.
 	t.Setenv("RESEND_API_KEY", "test-key")
