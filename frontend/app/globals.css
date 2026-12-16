@@ -169,14 +169,18 @@ footer>a:last-child:active{background:var(--soft)}
   .stock-table td:is([data-field=available],[data-field=reserved],[data-field=delivered],[data-field=total]){text-align:center;align-self:stretch;background:#f6f8f3;padding:9px 0;border-radius:6px;font-weight:600}
   .stock-table td:nth-child(n+4):nth-child(-n+7)::before{display:block;margin-bottom:5px}
   .stock-table [data-field=available] small{display:none}
-  .orders-table tr{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title price" "email email" "payment delivery" "mail mail" "actions actions"}
+  .orders-table tr{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title price" "email email" "payment payment" "delivery delivery" "mail mail" "actions actions";row-gap:9px}
   .orders-table td[data-field=price]{justify-self:end;align-self:start;font-weight:600;font-size:15px;color:var(--green)}
   .orders-table [data-field=email]{grid-area:email}
   .orders-table [data-field=payment]{grid-area:payment}
-  .orders-table [data-field=delivery]{grid-area:delivery;justify-self:end}
+  .orders-table [data-field=delivery]{grid-area:delivery}
   .orders-table [data-field=mail]{grid-area:mail}
   .orders-table td[data-label]{display:flex;align-items:center;gap:8px}
   .orders-table td[data-label]::before{flex:none}
+  .orders-table td:is([data-field=payment],[data-field=delivery],[data-field=mail]){justify-content:space-between}
+  .orders-table td[data-field=payment]{border-top:1px solid var(--line);padding-top:12px;margin-top:3px}
+  .orders-table td[data-field=mail]{margin-bottom:3px}
+  .orders-table td[data-label] .badge{min-width:64px;justify-content:center}
   .table-toolbar .order-filters{display:grid;grid-template-columns:minmax(0,1fr) auto}
   .order-filters .search-field{grid-column:1/-1;grid-row:1;min-width:0}
   .order-filters .search-field input[type],.order-filters .search-field input:not([type=checkbox]){margin:0;padding-left:34px}
