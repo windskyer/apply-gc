@@ -1,7 +1,8 @@
 export type Product = { id: string; name: string; face_usd: number; price_cents: number; stock: number; payment_qr: string };
+export type AdminProduct = Product & { active: boolean; reserved: number; delivered: number; total: number };
 export type Access = { id: string; access_token: string };
 export type Order = { id: string; email: string; product: string; quantity: number; amount_cents: number; payment_status: string; delivery_status: string; expires_at: string; cards: string[]; payment_qr: string };
-export type AdminOrder = Pick<Order, 'id' | 'email' | 'amount_cents' | 'payment_status' | 'delivery_status'> & { created_at: string };
+export type AdminOrder = Pick<Order, 'id' | 'email' | 'amount_cents' | 'payment_status' | 'delivery_status'> & { created_at: string; mail_status: string };
 export async function api<T>(path: string, body?: unknown, token?: string): Promise<T> {
   const response = await fetch(path, { method: body === undefined ? 'GET' : 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const data = await response.json().catch(() => { throw new Error('服务暂时不可用，请稍后重试'); });

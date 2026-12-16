@@ -20,6 +20,7 @@ type telegramCallback struct {
 		ID int64 `json:"id"`
 	} `json:"from"`
 	Message struct {
+		ID   int64 `json:"message_id"`
 		Chat struct {
 			ID int64 `json:"id"`
 		} `json:"chat"`
@@ -28,7 +29,7 @@ type telegramCallback struct {
 
 func (a *app) callbackReview(c telegramCallback) (review, bool) {
 	parts := strings.Split(c.Data, ":")
-	if !a.admins[c.From.ID] || strconv.FormatInt(c.Message.Chat.ID, 10) != a.chat || len(parts) != 3 || parts[0] != "gc" || (parts[1] != "confirm" && parts[1] != "reject") || !validOrderID(parts[2]) {
+	if a.chat == "" || !a.admins[c.From.ID] || strconv.FormatInt(c.Message.Chat.ID, 10) != a.chat || len(parts) != 3 || parts[0] != "gc" || (parts[1] != "confirm" && parts[1] != "reject") || !validOrderID(parts[2]) {
 		return review{}, false
 	}
 	return review{parts[2], parts[1], c.From.ID}, true
@@ -71,6 +72,52 @@ func (a *app) telegramCall(ctx context.Context, method string, payload any, resu
 	return nil
 }
 
+func telegramOrderPayload(chat, id, name, email string, amount int64) map[string]any {
+	return map[string]any{"chat_id": chat, "text": fmt.Sprintf("🧾 礼品卡订单 · 待核实收款\n订单号：%s\n商品：%s\n买家：%s\n应收：¥%.2f\n请核对微信实际到账及订单备注。", id, name, email, float64(amount)/100), "reply_markup": map[string]any{"inline_keyboard": [][]any{{map[string]string{"text": "✅ 确认收款", "callback_data": "gc:confirm:" + id}, map[string]string{"text": "❌ 未收款", "callback_data": "gc:reject:" + id}}}}}
+}
+
+func (a *app) handleTelegramCallback(ctx context.Context, c telegramCallback) {
+	answer := func(text string) {
+		if err := a.telegramCall(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": c.ID, "text": text}, nil); err != nil {
+			slog.Error("telegram_callback.answer_failed", "error", err)
+		}
+	}
+	v, authorized := a.callbackReview(c)
+	if !authorized {
+		slog.Warn("telegram_callback.denied", "actor", c.From.ID)
+		answer("无权操作或按钮无效")
+		return
+	}
+	// Answer before editing the message so Telegram stops the button spinner.
+	if err := a.review(ctx, v); err != nil {
+		slog.Error("telegram_callback.review_failed", "order_id", v.OrderID, "error", err)
+		answer("处理未完成，请核对订单状态或稍后重试")
+		return
+	}
+	answer("订单已处理")
+	var name, email, status string
+	var amount int64
+	var actor int64
+	err := a.db.QueryRowContext(ctx, `SELECT p.name,o.email,o.amount_cents,o.payment_status,COALESCE(o.reviewed_by,0) FROM orders o JOIN products p ON p.id=o.product_id WHERE o.id=?`, v.OrderID).Scan(&name, &email, &amount, &status, &actor)
+	if err != nil {
+		slog.Error("telegram_callback.read_failed", "order_id", v.OrderID, "error", err)
+		return
+	}
+	detail := "❌ 未确认收款，库存已释放。"
+	if status == "confirmed" {
+		detail = "✅ 已确认收款，兑换码已交付，发卡邮件已加入发送队列。"
+	}
+	text := fmt.Sprintf("🧾 礼品卡订单\n订单号：%s\n商品：%s\n买家：%s\n应收：¥%.2f\n%s\n处理人：%d", v.OrderID, name, email, float64(amount)/100, detail, actor)
+	if c.Message.ID == 0 {
+		slog.Warn("telegram_callback.message_missing", "order_id", v.OrderID)
+		return
+	}
+	err = a.telegramCall(ctx, "editMessageText", map[string]any{"chat_id": c.Message.Chat.ID, "message_id": c.Message.ID, "text": text, "reply_markup": map[string]any{"inline_keyboard": [][]any{}}}, nil)
+	if err != nil && !strings.Contains(err.Error(), "message is not modified") {
+		slog.Error("telegram_callback.edit_failed", "order_id", v.OrderID, "error", err)
+	}
+}
+
 func (a *app) telegramPoll(ctx context.Context) {
 	if a.bot == "" {
 		return
@@ -96,17 +143,7 @@ func (a *app) telegramPoll(ctx context.Context) {
 		}
 		for _, update := range updates {
 			if c := update.Callback; c != nil {
-				text := "无权操作或按钮无效"
-				if v, ok := a.callbackReview(*c); ok {
-					if err := a.review(ctx, v); err != nil {
-						text = "处理未完成，请核对订单状态或稍后重试"
-					} else {
-						text = "订单已处理"
-					}
-				}
-				if err := a.telegramCall(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": c.ID, "text": text}, nil); err != nil {
-					slog.Error("telegram_callback.answer_failed", "error", err)
-				}
+				a.handleTelegramCallback(ctx, *c)
 			}
 			offset = update.ID + 1
 		}

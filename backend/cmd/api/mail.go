@@ -215,7 +215,7 @@ func (a *app) sendMailJob(ctx context.Context) {
 	defer tx.Rollback()
 	var jid int64
 	var id, email string
-	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email FROM jobs j JOIN orders o ON o.id=j.order_id WHERE j.kind='mail' AND NOT j.done AND j.next_at<=now() ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email)
+	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email FROM jobs j JOIN orders o ON o.id=j.order_id WHERE j.kind='mail' AND o.payment_status='confirmed' AND o.delivery_status='delivered' AND NOT j.done AND j.next_at<=now() ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email)
 	if errors.Is(e, sql.ErrNoRows) {
 		return
 	}
@@ -250,7 +250,11 @@ func (a *app) sendMailJob(ctx context.Context) {
 		slog.Error("mail_job.failed", "stage", "read_cards", "job_id", jid, "order_id", id, "error", e)
 		return
 	}
-	e = sendMail(ctx, email, "GC gift card delivery", "订单 "+id+" 已确认收款。\n礼品卡兑换码：\n"+strings.Join(codes, "\n")+"\n请妥善保管，请勿转发此邮件。")
+	if len(codes) == 0 {
+		slog.Error("mail_job.failed", "stage", "read_cards", "order_id", id, "error", "no gift cards assigned")
+		return
+	}
+	e = sendMail(ctx, email, "您的 Apple 礼品卡已发货 · 订单 "+id, "订单 "+id+" 已确认收款。\n礼品卡兑换码：\n"+strings.Join(codes, "\n")+"\n请妥善保管，请勿转发此邮件。")
 	if e != nil {
 		slog.Error("mail_job.failed", "stage", "send_mail", "job_id", jid, "order_id", id, "retry_seconds", 300, "error", e)
 	}

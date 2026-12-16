@@ -33,3 +33,6 @@
 @media(max-width:760px){.order-dialog .order-panel{padding:22px}.order-dialog .order-layout{grid-template-columns:1fr}.order-dialog .payment-box{padding:20px}.order-dialog h2{font-size:22px}}
 
 .payment-order-number{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%;padding:14px;border:1px dashed #bacab8;border-radius:8px;background:white}.payment-order-number>span{font-size:11px;color:var(--muted)}.payment-order-number code{font-size:14px;color:var(--ink);overflow-wrap:anywhere;max-width:100%;user-select:all}.payment-order-number .button{min-height:36px;padding:7px 14px}
+
+.inventory-overview{margin-bottom:28px}.inventory-stats{margin-top:0}.inventory-stats b em{font-size:12px;font-weight:400;font-style:normal;margin-left:8px;color:var(--muted)}.inventory-hint{font-size:11px;color:var(--muted)}.inventory-legend{padding:14px 20px;border-top:1px solid var(--line);color:var(--muted);font-size:11px;line-height:1.8}
+@media(max-width:760px){.inventory-overview .table-toolbar{flex-wrap:wrap;gap:8px}.inventory-legend{padding:12px 16px}}

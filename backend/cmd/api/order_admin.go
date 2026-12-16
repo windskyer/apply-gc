@@ -49,3 +49,49 @@ func (a *app) deleteOrder(w http.ResponseWriter, r *http.Request) {
 	logger.Info("order.deleted_from_console")
 	reply(w, 200, map[string]bool{"ok": true})
 }
+
+func (a *app) resendOrderMail(w http.ResponseWriter, r *http.Request) {
+	if !mailConfigured() {
+		fail(w, 503, "邮件服务未配置，请设置 RESEND_API_KEY 和 RESEND_FROM_EMAIL")
+		return
+	}
+	ctx := r.Context()
+	id := r.PathValue("id")
+	logger := logging.From(ctx).With("order_id", id)
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		logger.Error("mail.requeue_failed", "error", err)
+		fail(w, 500, "提交失败")
+		return
+	}
+	defer tx.Rollback()
+	var payment, delivery string
+	err = tx.QueryRowContext(ctx, `SELECT payment_status,delivery_status FROM orders WHERE id=? FOR UPDATE`, id).Scan(&payment, &delivery)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 404, "订单不存在")
+		return
+	}
+	if err != nil {
+		logger.Error("mail.requeue_failed", "error", err)
+		fail(w, 500, "提交失败")
+		return
+	}
+	if payment != "confirmed" || delivery != "delivered" {
+		fail(w, 409, "只能给已确认收款并发卡的订单发送邮件")
+		return
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO jobs(order_id,kind) VALUES(?,'mail') ON DUPLICATE KEY UPDATE done=FALSE,attempts=0,next_at=UTC_TIMESTAMP(6)`, id)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(order_id,action,actor) VALUES(?,'resend_mail',0)`, id)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		logger.Error("mail.requeue_failed", "error", err)
+		fail(w, 500, "提交失败")
+		return
+	}
+	logger.Info("mail.queued")
+	reply(w, 202, map[string]bool{"ok": true})
+}

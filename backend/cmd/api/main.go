@@ -376,7 +376,10 @@ func (a *app) review(ctx context.Context, v review) (err error) {
 		return e
 	}
 	if status == "confirmed" || status == "rejected" {
-		return nil
+		if (status == "confirmed" && v.Action == "confirm") || (status == "rejected" && v.Action == "reject") {
+			return nil
+		}
+		return errors.New("订单已处理，不能改为相反的审核结果")
 	}
 	if status != "review" {
 		return errors.New("订单未处于待核实状态")
@@ -480,7 +483,7 @@ func (a *app) productAdmin(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, map[string]bool{"ok": true})
 }
 func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
-	rows, e := a.db.QueryContext(r.Context(), `SELECT id,email,amount_cents,payment_status,delivery_status,created_at FROM orders WHERE archived_at IS NULL ORDER BY created_at DESC LIMIT 200`)
+	rows, e := a.db.QueryContext(r.Context(), `SELECT o.id,o.email,o.amount_cents,o.payment_status,o.delivery_status,o.created_at,CASE WHEN o.payment_status<>'confirmed' THEN 'not_ready' WHEN j.id IS NULL THEN 'not_queued' WHEN j.done THEN 'sent' WHEN j.attempts>0 THEN 'retrying' ELSE 'queued' END FROM orders o LEFT JOIN jobs j ON j.order_id=o.id AND j.kind='mail' WHERE o.archived_at IS NULL ORDER BY o.created_at DESC LIMIT 200`)
 	if e != nil {
 		logging.From(r.Context()).Error("adminOrders.failed", "error", e)
 		fail(w, 500, "读取失败")
@@ -489,11 +492,18 @@ func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []any{}
 	for rows.Next() {
-		var id, email, p, d string
+		var id, email, p, d, mailStatus string
 		var amount int64
 		var t time.Time
-		rows.Scan(&id, &email, &amount, &p, &d, &t)
-		out = append(out, map[string]any{"id": id, "email": email, "amount_cents": amount, "payment_status": p, "delivery_status": d, "created_at": t})
+		if e = rows.Scan(&id, &email, &amount, &p, &d, &t, &mailStatus); e != nil {
+			logging.From(r.Context()).Error("adminOrders.failed", "error", e)
+			fail(w, 500, "读取失败")
+			return
+		}
+		if p == "confirmed" && !mailConfigured() && mailStatus != "sent" {
+			mailStatus = "unconfigured"
+		}
+		out = append(out, map[string]any{"id": id, "email": email, "amount_cents": amount, "payment_status": p, "delivery_status": d, "created_at": t, "mail_status": mailStatus})
 	}
 	reply(w, 200, out)
 }
@@ -531,7 +541,7 @@ func (a *app) sendJob(ctx context.Context) {
 		slog.Error("telegram_notify.failed", "stage", "read_job", "error", e)
 		return
 	}
-	payload := map[string]any{"chat_id": a.chat, "text": fmt.Sprintf("Apple 美区礼品卡 · 待核实收款\n订单号：%s\n商品：%s\n买家：%s\n应收：¥%.2f\n请核对微信实际到账及订单备注。", id, name, email, float64(amount)/100), "reply_markup": map[string]any{"inline_keyboard": [][]any{{map[string]string{"text": "确认收款", "callback_data": "gc:confirm:" + id}, map[string]string{"text": "未收到款", "callback_data": "gc:reject:" + id}}}}}
+	payload := telegramOrderPayload(a.chat, id, name, email, amount)
 	err := a.telegramCall(ctx, "sendMessage", payload, nil)
 	ok := err == nil
 	if err != nil {
@@ -607,9 +617,11 @@ func main() {
 	mux.HandleFunc("POST /api/orders", a.create)
 	mux.HandleFunc("GET /api/orders/{id}", a.order)
 	mux.HandleFunc("POST /api/orders/{id}/paid-notice", a.notice)
+	mux.HandleFunc("GET /api/admin/products", a.adminOnly(a.adminProducts))
 	mux.HandleFunc("POST /api/admin/products", a.adminOnly(a.productAdmin))
 	mux.HandleFunc("POST /api/admin/cards", a.adminOnly(a.importCards))
 	mux.HandleFunc("GET /api/admin/orders", a.adminOnly(a.adminOrders))
+	mux.HandleFunc("POST /api/admin/orders/{id}/send-mail", a.adminOnly(a.resendOrderMail))
 	mux.HandleFunc("POST /api/admin/orders/{id}/delete", a.adminOnly(a.deleteOrder))
 	mux.HandleFunc("POST /api/admin/review", a.adminOnly(a.reviewHTTP))
 	mux.Handle("/", http.FileServer(http.Dir("../web")))
@@ -623,6 +635,9 @@ func main() {
 	})
 	if a.bot == "" || a.chat == "" {
 		slog.Warn("telegram_notify.disabled", "reason", "configure TG_BOT_TOKEN and TG_CHAT_ID")
+	}
+	if !mailConfigured() {
+		slog.Warn("mail.disabled", "reason", "configure RESEND_API_KEY and RESEND_FROM_EMAIL")
 	}
 	go a.worker(ctx)
 	go a.telegramPoll(ctx)

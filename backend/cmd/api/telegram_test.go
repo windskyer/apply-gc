@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -73,5 +74,39 @@ func TestTelegramCallDiagnostics(t *testing.T) {
 	err := a.telegramCall(context.Background(), "sendMessage", nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "network failed") || strings.Contains(err.Error(), a.bot) {
 		t.Fatalf("unsafe network diagnostics: %v", err)
+	}
+}
+
+func TestTelegramOrderButtons(t *testing.T) {
+	payload := telegramOrderPayload("-123", "ABC123", "Apple $20", "buyer@example.com", 14000)
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ABC123", "140.00", "buyer@example.com", "✅ 确认收款", "❌ 未收款", "gc:confirm:ABC123", "gc:reject:ABC123"} {
+		if !strings.Contains(string(body), want) {
+			t.Fatalf("missing %s", want)
+		}
+	}
+}
+func TestTelegramUnauthorizedCallbackDoesNotAccessDB(t *testing.T) {
+	old := telegramClient
+	t.Cleanup(func() { telegramClient = old })
+	calls := 0
+	telegramClient = &http.Client{Transport: mailTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if !strings.HasSuffix(r.URL.Path, "/answerCallbackQuery") {
+			t.Fatal("unauthorized callback changed message")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true,"result":true}`)), Header: make(http.Header)}, nil
+	})}
+	a := &app{bot: "test-token", chat: "-123", admins: map[int64]bool{42: true}}
+	var c telegramCallback
+	c.From.ID = 7
+	c.Message.Chat.ID = -123
+	c.Data = "gc:confirm:ABC123"
+	a.handleTelegramCallback(context.Background(), c)
+	if calls != 1 {
+		t.Fatalf("calls=%d", calls)
 	}
 }

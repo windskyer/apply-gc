@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -48,5 +49,15 @@ func TestResendMail(t *testing.T) {
 	}
 	if sendMail(context.Background(), "buyer@example.com", "验证码", "123456") == nil {
 		t.Fatal("missing configuration accepted")
+	}
+}
+
+func TestResendOrderMailRequiresConfiguration(t *testing.T) {
+	t.Setenv("RESEND_API_KEY", "")
+	t.Setenv("RESEND_FROM_EMAIL", "")
+	w := httptest.NewRecorder()
+	(&app{}).resendOrderMail(w, httptest.NewRequest("POST", "/", nil))
+	if w.Code != 503 {
+		t.Fatalf("status=%d", w.Code)
 	}
 }

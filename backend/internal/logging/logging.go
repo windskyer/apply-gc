@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 type contextKey struct{}
@@ -42,7 +43,7 @@ func New(out io.Writer, format, level string) *slog.Logger {
 	}}
 	var handler slog.Handler = slog.NewJSONHandler(out, options)
 	if format != "json" {
-		handler = slog.NewTextHandler(out, options)
+		handler = &consoleHandler{out: out, mu: &sync.Mutex{}, level: minimum, color: consoleColor()}
 	}
 	return slog.New(handler).With("service", "apply-gc")
 }

@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/go-sql-driver/mysql"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -60,6 +62,40 @@ func TestPurchaseTransaction(t *testing.T) {
 	if _, e = db.ExecContext(ctx, `INSERT INTO gift_cards(product_id,ciphertext,fingerprint) VALUES('us25',?,?)`, a.encrypt("TEST-CARD"), hash("TEST-CARD")); e != nil {
 		t.Fatal(e)
 	}
+	if _, e = db.ExecContext(ctx, `INSERT INTO products(id,name,face_usd,price_cents,active,payment_qr) VALUES('offline','Offline card',50,35000,false,'')`); e != nil {
+		t.Fatal(e)
+	}
+	checkInventory := func(available, reserved, delivered int64) {
+		t.Helper()
+		result := httptest.NewRecorder()
+		a.adminProducts(result, httptest.NewRequest("GET", "/api/admin/products", nil))
+		if result.Code != 200 {
+			t.Fatalf("inventory response: %s", result.Body.String())
+		}
+		var products []adminProduct
+		if err := json.Unmarshal(result.Body.Bytes(), &products); err != nil {
+			t.Fatal(err)
+		}
+		if len(products) != 2 {
+			t.Fatalf("expected active and inactive products: %d", len(products))
+		}
+		var found bool
+		for _, p := range products {
+			if p.ID == "us25" {
+				found = true
+				if p.Stock != available || p.Reserved != reserved || p.Delivered != delivered || p.Total != available+reserved+delivered {
+					t.Fatalf("incorrect inventory: %+v", p)
+				}
+			}
+			if p.ID == "offline" && (p.Active || p.Total != 0) {
+				t.Fatalf("incorrect inactive product: %+v", p)
+			}
+		}
+		if !found || strings.Contains(result.Body.String(), "TEST-CARD") || strings.Contains(result.Body.String(), "ciphertext") {
+			t.Fatal("inventory missing product or leaked card")
+		}
+	}
+	checkInventory(1, 0, 0)
 	create := func() *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/api/orders", strings.NewReader(`{"product_id":"us25","email":"test@example.com","quantity":1}`))
 		w := httptest.NewRecorder()
@@ -70,6 +106,7 @@ func TestPurchaseTransaction(t *testing.T) {
 	if w.Code != 201 {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
 	}
+	checkInventory(0, 1, 0)
 	var order map[string]string
 	json.Unmarshal(w.Body.Bytes(), &order)
 	if w = create(); w.Code != 409 {
@@ -83,13 +120,57 @@ func TestPurchaseTransaction(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("notice: %s", w.Body.String())
 	}
-	v := review{OrderID: order["id"], Action: "confirm", Actor: 1}
-	if e = a.review(ctx, v); e != nil {
-		t.Fatal(e)
+	oldTelegramClient := telegramClient
+	t.Cleanup(func() { telegramClient = oldTelegramClient })
+	a.bot, a.chat = "test-token", "-123"
+	a.admins = map[int64]bool{42: true}
+	sent, edited := 0, 0
+	telegramClient = &http.Client{Transport: mailTransport(func(req *http.Request) (*http.Response, error) {
+		var payload map[string]any
+		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case strings.HasSuffix(req.URL.Path, "/sendMessage"):
+			sent++
+			if !strings.Contains(payload["text"].(string), order["id"]) {
+				t.Fatal("wrong notification order")
+			}
+		case strings.HasSuffix(req.URL.Path, "/editMessageText"):
+			edited++
+			if !strings.Contains(payload["text"].(string), "已确认收款") || strings.Contains(payload["text"].(string), "TEST-CARD") {
+				t.Fatal("incorrect confirmation message")
+			}
+			keyboard := payload["reply_markup"].(map[string]any)["inline_keyboard"].([]any)
+			if len(keyboard) != 0 {
+				t.Fatal("review buttons not removed")
+			}
+		case strings.HasSuffix(req.URL.Path, "/answerCallbackQuery"):
+		default:
+			t.Fatalf("unexpected Telegram call %s", req.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true,"result":true}`)), Header: make(http.Header)}, nil
+	})}
+	a.sendJob(ctx)
+	a.sendJob(ctx)
+	if sent != 1 {
+		t.Fatalf("notification sent %d times", sent)
 	}
-	if e = a.review(ctx, v); e != nil {
-		t.Fatal(e)
+	var callback telegramCallback
+	callback.ID = "test-callback"
+	callback.From.ID = 42
+	callback.Message.Chat.ID = -123
+	callback.Message.ID = 99
+	callback.Data = "gc:confirm:" + order["id"]
+	a.handleTelegramCallback(ctx, callback)
+	a.handleTelegramCallback(ctx, callback)
+	if edited != 2 {
+		t.Fatalf("message updates=%d", edited)
 	}
+	if err := a.review(ctx, review{OrderID: order["id"], Action: "reject", Actor: 42}); err == nil {
+		t.Fatal("opposite duplicate review accepted")
+	}
+
 	var count int
 	if e = db.QueryRowContext(ctx, `SELECT count(*) FROM audit_logs WHERE order_id=?`, order["id"]).Scan(&count); e != nil || count != 1 {
 		t.Fatalf("duplicate confirmation: count=%d err=%v", count, e)
@@ -105,6 +186,44 @@ func TestPurchaseTransaction(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &result)
 	if w.Code != 200 || len(result.Cards) != 1 || result.Cards[0] != "TEST-CARD" {
 		t.Fatalf("delivery failed: %s", w.Body.String())
+	}
+	checkInventory(0, 0, 1)
+	// Confirming payment must queue and email the assigned card, with retry and resend.
+	t.Setenv("RESEND_API_KEY", "test-key")
+	t.Setenv("RESEND_FROM_EMAIL", "GC <noreply@example.com>")
+	oldMailClient := mailClient
+	t.Cleanup(func() { mailClient = oldMailClient })
+	mailStatus := 500
+	mailClient = &http.Client{Transport: mailTransport(func(req *http.Request) (*http.Response, error) {
+		var payload struct {
+			To   []string
+			Text string
+		}
+		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if len(payload.To) != 1 || payload.To[0] != "test@example.com" || !strings.Contains(payload.Text, "TEST-CARD") || !strings.Contains(payload.Text, order["id"]) {
+			t.Fatal("incorrect gift card mail")
+		}
+		return &http.Response{StatusCode: mailStatus, Body: io.NopCloser(strings.NewReader(`{}`)), Header: make(http.Header)}, nil
+	})}
+	a.sendMailJob(ctx)
+	var done bool
+	var attempts int
+	if e = db.QueryRowContext(ctx, `SELECT done,attempts FROM jobs WHERE order_id=? AND kind='mail'`, order["id"]).Scan(&done, &attempts); e != nil || done || attempts != 1 {
+		t.Fatalf("mail retry: done=%v attempts=%d err=%v", done, attempts, e)
+	}
+	resend := httptest.NewRequest("POST", "/", nil)
+	resend.SetPathValue("id", order["id"])
+	queued := httptest.NewRecorder()
+	a.resendOrderMail(queued, resend)
+	if queued.Code != 202 {
+		t.Fatalf("mail requeue: %d %s", queued.Code, queued.Body.String())
+	}
+	mailStatus = 200
+	a.sendMailJob(ctx)
+	if e = db.QueryRowContext(ctx, `SELECT done FROM jobs WHERE order_id=? AND kind='mail'`, order["id"]).Scan(&done); e != nil || !done {
+		t.Fatalf("mail not marked sent: %v", e)
 	}
 	// Console deletion is idempotent and must preserve the buyer's delivered cards.
 	for i := 0; i < 2; i++ {
