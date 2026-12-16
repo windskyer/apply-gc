@@ -54,7 +54,7 @@ func TestPurchaseTransaction(t *testing.T) {
 	b, _ := aes.NewCipher(make([]byte, 32))
 	box, _ := cipher.NewGCM(b)
 	a := &app{db: db, box: box}
-	if _, e = db.ExecContext(ctx, `INSERT INTO products VALUES('us25','Apple US $25',25,19000,true)`); e != nil {
+	if _, e = db.ExecContext(ctx, `INSERT INTO products(id,name,face_usd,price_cents,active,payment_qr) VALUES('us25','Apple US $25',25,19000,true,'/qr/us25.png')`); e != nil {
 		t.Fatal(e)
 	}
 	if _, e = db.ExecContext(ctx, `INSERT INTO gift_cards(product_id,ciphertext,fingerprint) VALUES('us25',?,?)`, a.encrypt("TEST-CARD"), hash("TEST-CARD")); e != nil {
@@ -106,6 +106,33 @@ func TestPurchaseTransaction(t *testing.T) {
 	if w.Code != 200 || len(result.Cards) != 1 || result.Cards[0] != "TEST-CARD" {
 		t.Fatalf("delivery failed: %s", w.Body.String())
 	}
+	// Console deletion is idempotent and must preserve the buyer's delivered cards.
+	for i := 0; i < 2; i++ {
+		deletion := httptest.NewRequest("POST", "/api/admin/orders/"+order["id"]+"/delete", nil)
+		deletion.SetPathValue("id", order["id"])
+		deleted := httptest.NewRecorder()
+		a.deleteOrder(deleted, deletion)
+		if deleted.Code != 200 {
+			t.Fatalf("delete: %d %s", deleted.Code, deleted.Body.String())
+		}
+	}
+	var archived bool
+	if e = db.QueryRowContext(ctx, `SELECT archived_at IS NOT NULL FROM orders WHERE id=?`, order["id"]).Scan(&archived); e != nil || !archived {
+		t.Fatalf("not archived: %v", e)
+	}
+	if e = db.QueryRowContext(ctx, `SELECT count(*) FROM audit_logs WHERE order_id=? AND action='delete'`, order["id"]).Scan(&count); e != nil || count != 1 {
+		t.Fatalf("delete audit count=%d err=%v", count, e)
+	}
+	stillAccessible := httptest.NewRecorder()
+	a.order(stillAccessible, r)
+	if stillAccessible.Code != 200 || !strings.Contains(stillAccessible.Body.String(), "TEST-CARD") {
+		t.Fatal("delete lost delivered card access")
+	}
+	listed := httptest.NewRecorder()
+	a.adminOrders(listed, httptest.NewRequest("GET", "/api/admin/orders", nil))
+	if listed.Code != 200 || strings.Contains(listed.Body.String(), order["id"]) {
+		t.Fatal("archived order still listed")
+	}
 	r.Header.Set("Authorization", "Bearer invalid")
 	w = httptest.NewRecorder()
 	a.order(w, r)
@@ -144,6 +171,17 @@ func TestPurchaseTransaction(t *testing.T) {
 	w = create()
 	if w.Code != 201 {
 		t.Fatalf("expired inventory not released: %s", w.Body.String())
+	}
+	var pending map[string]string
+	if e = json.Unmarshal(w.Body.Bytes(), &pending); e != nil {
+		t.Fatal(e)
+	}
+	deletion := httptest.NewRequest("POST", "/", nil)
+	deletion.SetPathValue("id", pending["id"])
+	deleted := httptest.NewRecorder()
+	a.deleteOrder(deleted, deletion)
+	if deleted.Code != 409 {
+		t.Fatalf("pending delete status=%d", deleted.Code)
 	}
 	// Wrong verification codes consume an attempt, and the real code cannot bypass the limit.
 	email := "test@example.com"

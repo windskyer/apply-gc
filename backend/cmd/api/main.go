@@ -480,7 +480,7 @@ func (a *app) productAdmin(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, map[string]bool{"ok": true})
 }
 func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
-	rows, e := a.db.QueryContext(r.Context(), `SELECT id,email,amount_cents,payment_status,delivery_status,created_at FROM orders ORDER BY created_at DESC LIMIT 200`)
+	rows, e := a.db.QueryContext(r.Context(), `SELECT id,email,amount_cents,payment_status,delivery_status,created_at FROM orders WHERE archived_at IS NULL ORDER BY created_at DESC LIMIT 200`)
 	if e != nil {
 		logging.From(r.Context()).Error("adminOrders.failed", "error", e)
 		fail(w, 500, "读取失败")
@@ -610,6 +610,7 @@ func main() {
 	mux.HandleFunc("POST /api/admin/products", a.adminOnly(a.productAdmin))
 	mux.HandleFunc("POST /api/admin/cards", a.adminOnly(a.importCards))
 	mux.HandleFunc("GET /api/admin/orders", a.adminOnly(a.adminOrders))
+	mux.HandleFunc("POST /api/admin/orders/{id}/delete", a.adminOnly(a.deleteOrder))
 	mux.HandleFunc("POST /api/admin/review", a.adminOnly(a.reviewHTTP))
 	mux.Handle("/", http.FileServer(http.Dir("../web")))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

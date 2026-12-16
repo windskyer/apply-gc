@@ -125,3 +125,5 @@ docker compose logs --since=10m apply-gc
 # 按订单号追踪通知和审核
 docker compose logs --since=10m apply-gc | rg 'ABC123'
 ```
+
+后台订单支持确认后从列表删除已收款、未通过和已过期订单；待付款和待核实订单需先处理。删除采用 `orders.archived_at` 标记并记录审核日志，不释放已发卡库存、不影响买家查单。升级时需先运行数据库迁移。
