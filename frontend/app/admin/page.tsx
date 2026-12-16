@@ -14,16 +14,16 @@ async function savePassword(id: string, password: string) {
 function summarizeCodes(input: string) {
  const seen = new Map<string, number>();
  const rows = input.split('\n').flatMap((line, index) => {
-  const code = line.trim();
+  const code = line.replace(/\p{White_Space}/gu, '').replace(/[a-z]/g, letter => letter.toUpperCase());
   if (!code) return [];
-  const key = code.toUpperCase();
-  const first = seen.get(key);
-  if (!first) seen.set(key, index + 1);
+  const valid = /^X[A-Z0-9]{15}$/.test(code);
+  const first = seen.get(code);
+  if (!first) seen.set(code, index + 1);
   const chars = Array.from(code);
   const suffix = chars.length >= 8 ? chars.slice(-4).join('') : '';
-  return [{ code, line: index + 1, first, length: chars.length, masked: '••••' + suffix }];
+  return [{ code, valid, line: index + 1, first, length: chars.length, masked: '••••' + suffix }];
  });
- return { rows, unique: seen.size, duplicates: rows.length - seen.size };
+ return { rows, invalid: rows.filter(row => !row.valid).length, unique: seen.size, duplicates: rows.length - seen.size };
 }
 
 export default function Admin() {
@@ -104,6 +104,7 @@ export default function Admin() {
  const inventoryTotals = products.reduce((sum,p) => ({available:sum.available+p.stock,reserved:sum.reserved+p.reserved,delivered:sum.delivered+p.delivered,total:sum.total+p.total}),{available:0,reserved:0,delivered:0,total:0});
  const reviewCount = orders.filter(o => o.payment_status === 'review').length;
  const batch = useMemo(() => summarizeCodes(codes), [codes]);
+ const canImport = batch.rows.length > 0 && batch.rows.length <= 1000 && !batch.invalid && !batch.duplicates;
  const selectedProduct = products.find(p => p.id === inventoryProduct);
  if (checking) return <main className="admin-login"><p role="status">正在检查登录状态…</p></main>;
  if (!loggedIn) return (
@@ -173,9 +174,9 @@ export default function Admin() {
     <img src={product.payment_qr} alt="收款码预览"/>查看原图
    </a>}
  </div><label className="checkbox-label"><input type="checkbox" checked={product.active} onChange={e => setProduct({...product,active:e.target.checked})}/>上架商品</label><div className="row-actions"><button className="button primary" disabled={busy}>保存商品</button><button type="button" className="button secondary" disabled={busy} onClick={() => setProduct(blank)}>清空表单</button></div></form></section><section className="admin-panel padded"><h2>全部商品</h2><p className="field-note">点击商品编辑，库存来自未分配的兑换码。</p>{products.length ? products.map(p => <button key={p.id} className="admin-product" onClick={() => setProduct({id:p.id,name:p.name,face_usd:String(p.face_usd),price:(p.price_cents/100).toFixed(2),payment_qr:p.payment_qr,active:p.active})}><span className="mini-gift"><Gift size={21}/></span><span><b>{p.name}</b><small>{p.id} · ${p.face_usd} · 可售 {p.stock} / 锁定 {p.reserved} / 已发 {p.delivered} · {p.active ? '已上架' : '已下架'}</small></span><strong>¥ {money(p.price_cents)}</strong></button>) : <div className="empty-state"><Gift/><p>暂无在售商品，请先添加。</p></div>}</section></div>}
- {tab === 'inventory' && <div className="admin-form-grid"><section className="admin-panel padded"><h2>批量导入兑换码</h2><form className="stack-form" onSubmit={e => { e.preventDefault(); void run(async () => { const result = await api<{imported:number}>('/api/admin/cards',{product_id:inventoryProduct,codes:batch.rows.map(row => row.code)}); setCodes(''); await load(); setNotice(`成功导入 ${result.imported} 张兑换码`); }); }}><label>商品 ID<input required list="product-ids" placeholder="选择或输入商品 ID" value={inventoryProduct} onChange={e => setInventoryProduct(e.target.value)}/><datalist id="product-ids">{products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</datalist></label><label>兑换码<textarea rows={10} required placeholder={'每行一个兑换码\nXXXX-XXXX-XXXX\nXXXX-XXXX-XXXX'} value={codes} onChange={e => setCodes(e.target.value)}/></label>{selectedProduct && <p className="field-note">所选商品：{selectedProduct.name} · 当前可售 {selectedProduct.stock} 张</p>}
- <p className="field-note">每批最多 1,000 条，自动忽略空行。</p>
- <button className="button primary" disabled={busy || !batch.rows.length || batch.duplicates > 0 || batch.rows.length > 1000}><PackagePlus size={17}/>加密导入库存</button></form></section><div className="inventory-side"><section className="inventory-help"><ShieldCheck size={36}/><h2>妥善保管每一份心意</h2><p>兑换码由服务端加密保存。重复兑换码或不存在的商品会导致整批导入失败，请修正后重新提交。</p><p>导入后，可前往“库存概览”查看各商品的可售数量和累计导入数量。</p></section>
+ {tab === 'inventory' && <div className="admin-form-grid"><section className="admin-panel padded"><h2>批量导入兑换码</h2><form className="stack-form" onSubmit={e => { e.preventDefault(); if (busy || !canImport) return; void run(async () => { const result = await api<{imported:number}>('/api/admin/cards',{product_id:inventoryProduct,codes:batch.rows.map(row => row.code)}); setCodes(''); await load(); setNotice(`成功导入 ${result.imported} 张兑换码`); }); }}><label>商品 ID<input required list="product-ids" placeholder="选择或输入商品 ID" value={inventoryProduct} onChange={e => setInventoryProduct(e.target.value)}/><datalist id="product-ids">{products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</datalist></label><label>兑换码<textarea rows={10} required placeholder={'每行一个兑换码（X 开头，共 16 位）\nX7K9M2NP4Q8R5T6V\nX3AB8C9D2E5F7G6H'} value={codes} onChange={e => setCodes(e.target.value)}/></label>{selectedProduct && <p className="field-note">所选商品：{selectedProduct.name} · 当前可售 {selectedProduct.stock} 张</p>}
+ <p className="field-note">每行一个，以 X 开头，共 16 位英文字母或数字。自动去除空白并转为大写，每批最多 1,000 条。</p>
+ <button className="button primary" disabled={busy || !canImport}><PackagePlus size={17}/>加密导入库存</button></form></section><div className="inventory-side"><section className="inventory-help"><ShieldCheck size={36}/><h2>妥善保管每一份心意</h2><p>兑换码由服务端加密保存。重复兑换码或不存在的商品会导致整批导入失败，请修正后重新提交。</p><p>导入后，可前往“库存概览”查看各商品的可售数量和累计导入数量。</p></section>
  <section className="admin-panel padded code-summary">
   <h2>兑换码信息</h2>
   <dl aria-live="polite">
@@ -185,16 +186,18 @@ export default function Admin() {
   </dl>
   {!batch.rows.length ? <p>输入兑换码后，这里会显示脱敏预览和字符数。</p> : <>
    {batch.rows.length > 1000 && <p className="amber">本批超过 1,000 条，请分批导入。</p>}
+   {batch.invalid > 0 && <p className="amber" role="alert">有 {batch.invalid} 行格式错误，请按下方行号修正。</p>}
    {batch.duplicates > 0 && <p className="amber">请删除本批中的重复行后再导入。</p>}
    <ul aria-label="兑换码脱敏预览">
     {batch.rows.map(row => <li key={row.line}>
      <span>第 {row.line} 行</span>
      <code>{row.masked}</code>
      <span>{row.length} 位</span>
+     {!row.valid && <span className="amber">格式错误</span>}
      {row.first && <span className="amber">与第 {row.first} 行重复</span>}
     </li>)}
    </ul>
-   <p>仅检查本批重复，已入库的兑换码在提交时核对。</p>
+   <p>仅检查格式和本批重复。提交时核对库存，无法判断兑换码是否已兑换。</p>
   </>}
  </section>
  </div></div>}

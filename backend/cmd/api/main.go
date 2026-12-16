@@ -26,10 +26,12 @@ import (
 	"net/mail"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 )
 
 type app struct {
@@ -423,6 +425,33 @@ func (a *app) reviewHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, 200, map[string]bool{"ok": true})
 }
+
+var giftCodePattern = regexp.MustCompile("^X[A-Z0-9]{15}$")
+
+func normalizeGiftCodes(codes []string) error {
+	seen := make(map[string]int, len(codes))
+	for i, raw := range codes {
+		code := strings.Map(func(r rune) rune {
+			if unicode.IsSpace(r) {
+				return -1
+			}
+			if r >= 'a' && r <= 'z' {
+				return r - 'a' + 'A'
+			}
+			return r
+		}, raw)
+		if !giftCodePattern.MatchString(code) {
+			return fmt.Errorf("第 %d 行格式错误，兑换码须以 X 开头，共 16 位英文字母或数字", i+1)
+		}
+		if first, exists := seen[code]; exists {
+			return fmt.Errorf("第 %d 行与第 %d 行兑换码重复", i+1, first)
+		}
+		codes[i] = code
+		seen[code] = i + 1
+	}
+	return nil
+}
+
 func (a *app) importCards(w http.ResponseWriter, r *http.Request) {
 	var v struct {
 		ProductID string   `json:"product_id"`
@@ -435,6 +464,10 @@ func (a *app) importCards(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "每次导入 1–1000 张")
 		return
 	}
+	if err := normalizeGiftCodes(v.Codes); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
 	ctx := r.Context()
 	tx, e := a.db.BeginTx(ctx, nil)
 	if e != nil {
@@ -444,12 +477,7 @@ func (a *app) importCards(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	for _, code := range v.Codes {
-		code = strings.TrimSpace(code)
-		if code == "" {
-			fail(w, 400, "卡密不能为空")
-			return
-		}
-		_, e = tx.ExecContext(ctx, `INSERT INTO gift_cards(product_id,ciphertext,fingerprint) VALUES(?,?,?)`, v.ProductID, a.encrypt(code), hash(strings.ToUpper(code)))
+		_, e = tx.ExecContext(ctx, `INSERT INTO gift_cards(product_id,ciphertext,fingerprint) VALUES(?,?,?)`, v.ProductID, a.encrypt(code), hash(code))
 		if e != nil {
 			logging.From(ctx).Error("inventory.import_failed", "product_id", v.ProductID, "error", e)
 			fail(w, 409, "商品不存在或卡密重复，整批未导入")
