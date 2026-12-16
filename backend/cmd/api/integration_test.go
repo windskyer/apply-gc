@@ -290,6 +290,15 @@ func TestPurchaseTransaction(t *testing.T) {
 	if listed.Code != 200 || strings.Contains(listed.Body.String(), order["id"]) {
 		t.Fatal("archived order still listed")
 	}
+	history := httptest.NewRecorder()
+	a.adminOrders(history, httptest.NewRequest("GET", "/api/admin/orders?include_archived=1", nil))
+	var entries []struct {
+		ID       string
+		Archived bool
+	}
+	if history.Code != 200 || json.Unmarshal(history.Body.Bytes(), &entries) != nil || len(entries) != 1 || entries[0].ID != order["id"] || !entries[0].Archived {
+		t.Fatal("archived order missing from history")
+	}
 	r.Header.Set("Authorization", "Bearer invalid")
 	w = httptest.NewRecorder()
 	a.order(w, r)

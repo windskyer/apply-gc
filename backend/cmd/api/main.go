@@ -517,7 +517,7 @@ func (a *app) productAdmin(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, map[string]bool{"ok": true})
 }
 func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
-	rows, e := a.db.QueryContext(r.Context(), `SELECT o.id,o.email,o.amount_cents,o.payment_status,o.delivery_status,o.created_at,CASE WHEN o.payment_status<>'confirmed' THEN 'not_ready' WHEN j.id IS NULL THEN 'not_queued' WHEN j.done THEN 'sent' WHEN j.attempts>0 THEN 'retrying' ELSE 'queued' END FROM orders o LEFT JOIN jobs j ON j.order_id=o.id AND j.kind='mail' WHERE o.archived_at IS NULL ORDER BY o.created_at DESC LIMIT 200`)
+	rows, e := a.db.QueryContext(r.Context(), `SELECT o.id,o.email,o.amount_cents,o.payment_status,o.delivery_status,o.created_at,o.archived_at IS NOT NULL,CASE WHEN o.payment_status<>'confirmed' THEN 'not_ready' WHEN j.id IS NULL THEN 'not_queued' WHEN j.done THEN 'sent' WHEN j.attempts>0 THEN 'retrying' ELSE 'queued' END FROM orders o LEFT JOIN jobs j ON j.order_id=o.id AND j.kind='mail' WHERE (? OR o.archived_at IS NULL) ORDER BY o.created_at DESC,o.id DESC LIMIT 200`, r.URL.Query().Get("include_archived") == "1")
 	if e != nil {
 		logging.From(r.Context()).Error("adminOrders.failed", "error", e)
 		fail(w, 500, "读取失败")
@@ -526,10 +526,11 @@ func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []any{}
 	for rows.Next() {
+		var archived bool
 		var id, email, p, d, mailStatus string
 		var amount int64
 		var t time.Time
-		if e = rows.Scan(&id, &email, &amount, &p, &d, &t, &mailStatus); e != nil {
+		if e = rows.Scan(&id, &email, &amount, &p, &d, &t, &archived, &mailStatus); e != nil {
 			logging.From(r.Context()).Error("adminOrders.failed", "error", e)
 			fail(w, 500, "读取失败")
 			return
@@ -537,7 +538,7 @@ func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
 		if p == "confirmed" && !mailConfigured() && mailStatus != "sent" {
 			mailStatus = "unconfigured"
 		}
-		out = append(out, map[string]any{"id": id, "email": email, "amount_cents": amount, "payment_status": p, "delivery_status": d, "created_at": t, "mail_status": mailStatus})
+		out = append(out, map[string]any{"id": id, "email": email, "amount_cents": amount, "payment_status": p, "delivery_status": d, "created_at": t, "mail_status": mailStatus, "archived": archived})
 	}
 	reply(w, 200, out)
 }

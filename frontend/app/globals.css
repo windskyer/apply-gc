@@ -127,3 +127,5 @@
 .card-dialog button:disabled{opacity:.4;cursor:not-allowed}
 .card-pages{border-top:1px solid var(--line);padding-top:12px}
 @media(max-width:520px){.card-dialog section{padding:18px}.card-list li{gap:2px}.card-list code{font-size:12px}}
+
+.order-filters{flex-wrap:wrap}.archive-filter{display:inline-flex;gap:6px;align-items:center;white-space:nowrap;cursor:pointer}.archive-filter input{accent-color:var(--green)}
