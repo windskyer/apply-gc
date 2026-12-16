@@ -7,6 +7,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"database/sql"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,9 @@ import (
 	"strings"
 	"time"
 )
+
+//go:embed templates/apple.png
+var mailApple []byte
 
 var mailClient = &http.Client{Timeout: 20 * time.Second}
 
@@ -41,6 +45,9 @@ func sendMail(ctx context.Context, to, subject, body string, htmlBody ...string)
 	message := map[string]any{"from": from, "to": []string{to}, "subject": subject, "text": body}
 	if len(htmlBody) > 0 && htmlBody[0] != "" {
 		message["html"] = htmlBody[0]
+		if strings.Contains(htmlBody[0], "cid:gc-apple") {
+			message["attachments"] = []map[string]any{{"filename": "apple.png", "content_id": "gc-apple", "content": mailApple}}
+		}
 	}
 	payload, err := json.Marshal(message)
 	if err != nil {

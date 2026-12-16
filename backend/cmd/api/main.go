@@ -577,7 +577,7 @@ func (a *app) sendJob(ctx context.Context) {
 		return
 	}
 	payload := telegramOrderPayload(a.chat, id, name, email, amount)
-	err := a.telegramCall(ctx, "sendMessage", payload, nil)
+	err := a.sendTelegramOrder(ctx, payload)
 	ok := err == nil
 	if err != nil {
 		slog.Error("telegram_notify.failed", "stage", "send_message", "job_id", jid, "order_id", id, "retry_seconds", 60, "error", err)

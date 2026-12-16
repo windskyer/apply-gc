@@ -160,21 +160,29 @@ func TestPurchaseTransaction(t *testing.T) {
 	sent, edited := 0, 0
 	telegramClient = &http.Client{Transport: mailTransport(func(req *http.Request) (*http.Response, error) {
 		var payload map[string]any
-		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+		if strings.HasSuffix(req.URL.Path, "/sendPhoto") {
+			if err := req.ParseMultipartForm(1 << 20); err != nil {
+				t.Fatal(err)
+			}
+			if len(req.MultipartForm.File["photo"]) != 1 || !strings.Contains(req.FormValue("reply_markup"), "gc:confirm:") {
+				t.Fatal("missing photo or keyboard")
+			}
+			payload = map[string]any{"text": req.FormValue("caption")}
+		} else if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
 			t.Fatal(err)
 		}
 		switch {
-		case strings.HasSuffix(req.URL.Path, "/sendMessage"):
+		case strings.HasSuffix(req.URL.Path, "/sendPhoto"):
 			sent++
 			if !strings.Contains(payload["text"].(string), order["id"]) {
 				t.Fatal("wrong notification order")
 			}
-		case strings.HasSuffix(req.URL.Path, "/editMessageText"):
+		case strings.HasSuffix(req.URL.Path, "/editMessageCaption"):
 			if payload["parse_mode"] != "HTML" {
 				t.Fatal("message edit missing HTML mode")
 			}
 			edited++
-			if !strings.Contains(payload["text"].(string), "已确认收款") || strings.Contains(payload["text"].(string), "TEST-CARD") {
+			if !strings.Contains(payload["caption"].(string), "已确认收款") || strings.Contains(payload["caption"].(string), "TEST-CARD") {
 				t.Fatal("incorrect confirmation message")
 			}
 			keyboard := payload["reply_markup"].(map[string]any)["inline_keyboard"].([]any)
@@ -197,6 +205,7 @@ func TestPurchaseTransaction(t *testing.T) {
 	callback.From.ID = 42
 	callback.Message.Chat.ID = -123
 	callback.Message.ID = 99
+	callback.Message.Photo = []json.RawMessage{json.RawMessage("{}")}
 	callback.Data = "gc:confirm:" + order["id"]
 	a.handleTelegramCallback(ctx, callback)
 	a.handleTelegramCallback(ctx, callback)

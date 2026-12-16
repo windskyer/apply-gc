@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,8 +24,9 @@ type telegramCallback struct {
 		ID int64 `json:"id"`
 	} `json:"from"`
 	Message struct {
-		ID   int64 `json:"message_id"`
-		Chat struct {
+		ID    int64             `json:"message_id"`
+		Photo []json.RawMessage `json:"photo"`
+		Chat  struct {
 			ID int64 `json:"id"`
 		} `json:"chat"`
 	} `json:"message"`
@@ -36,6 +40,9 @@ func (a *app) callbackReview(c telegramCallback) (review, bool) {
 	return review{parts[2], parts[1], c.From.ID}, true
 }
 
+//go:embed templates/telegram.png
+var telegramBanner []byte
+
 var telegramClient = &http.Client{Timeout: 40 * time.Second}
 
 // Sanitize errors before returning them: request URLs contain the Bot token.
@@ -44,11 +51,48 @@ func (a *app) telegramCall(ctx context.Context, method string, payload any, resu
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+a.bot+"/"+method, strings.NewReader(string(body)))
+	return a.telegramRequest(ctx, method, "application/json", body, result)
+}
+
+func (a *app) sendTelegramOrder(ctx context.Context, payload map[string]any) error {
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	keyboard, err := json.Marshal(payload["reply_markup"])
+	if err != nil {
+		return err
+	}
+	fields := map[string]string{"chat_id": payload["chat_id"].(string), "caption": payload["text"].(string), "parse_mode": "HTML", "reply_markup": string(keyboard)}
+	for key, value := range fields {
+		if err = form.WriteField(key, value); err != nil {
+			return err
+		}
+	}
+	file, err := form.CreateFormFile("photo", "gc.png")
+	if err != nil {
+		return err
+	}
+	if _, err = file.Write(telegramBanner); err != nil {
+		return err
+	}
+	if err = form.Close(); err != nil {
+		return err
+	}
+	err = a.telegramRequest(ctx, "sendPhoto", form.FormDataContentType(), body.Bytes(), nil)
+	// Retry as text only on a definitive rejection, never on an ambiguous timeout.
+	if errors.Is(err, errPhotoRejected) {
+		return a.telegramCall(ctx, "sendMessage", payload, nil)
+	}
+	return err
+}
+
+var errPhotoRejected = errors.New("Telegram rejected photo")
+
+func (a *app) telegramRequest(ctx context.Context, method, contentType string, body []byte, result any) error {
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+a.bot+"/"+method, bytes.NewReader(body))
 	if err != nil {
 		return errors.New("invalid Telegram request")
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	resp, err := telegramClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("Telegram connection failed: %s", strings.ReplaceAll(err.Error(), a.bot, "[REDACTED]"))
@@ -64,6 +108,9 @@ func (a *app) telegramCall(ctx context.Context, method string, payload any, resu
 		return fmt.Errorf("Telegram returned invalid JSON (HTTP %d)", resp.StatusCode)
 	}
 	if resp.StatusCode != 200 || !envelope.OK {
+		if method == "sendPhoto" && (envelope.ErrorCode == 400 || envelope.ErrorCode == 403) {
+			return errPhotoRejected
+		}
 		description := strings.ReplaceAll(envelope.Description, a.bot, "[REDACTED]")
 		return fmt.Errorf("Telegram API rejected request: HTTP %d code=%d description=%q", resp.StatusCode, envelope.ErrorCode, description)
 	}
@@ -129,7 +176,11 @@ func (a *app) handleTelegramCallback(ctx context.Context, c telegramCallback) {
 		slog.Warn("telegram_callback.message_missing", "order_id", v.OrderID)
 		return
 	}
-	err = a.telegramCall(ctx, "editMessageText", map[string]any{"chat_id": c.Message.Chat.ID, "message_id": c.Message.ID, "parse_mode": "HTML", "text": text, "reply_markup": map[string]any{"inline_keyboard": [][]any{}}}, nil)
+	method, field := "editMessageText", "text"
+	if len(c.Message.Photo) > 0 {
+		method, field = "editMessageCaption", "caption"
+	}
+	err = a.telegramCall(ctx, method, map[string]any{"chat_id": c.Message.Chat.ID, "message_id": c.Message.ID, "parse_mode": "HTML", field: text, "reply_markup": map[string]any{"inline_keyboard": [][]any{}}}, nil)
 	if err != nil && !strings.Contains(err.Error(), "message is not modified") {
 		slog.Error("telegram_callback.edit_failed", "order_id", v.OrderID, "error", err)
 	}

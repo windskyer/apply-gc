@@ -144,3 +144,31 @@ func TestTelegramMessageStylesAndEscaping(t *testing.T) {
 		t.Fatal("HTML mode missing")
 	}
 }
+
+func TestTelegramPhotoFallback(t *testing.T) {
+	old := telegramClient
+	t.Cleanup(func() { telegramClient = old })
+	calls := 0
+	telegramClient = &http.Client{Transport: mailTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		switch calls {
+		case 1:
+			if !strings.HasSuffix(r.URL.Path, "/sendPhoto") || r.ParseMultipartForm(1<<20) != nil || len(r.MultipartForm.File["photo"]) != 1 || !strings.Contains(r.FormValue("caption"), "ABC123") {
+				t.Fatal("invalid photo notification")
+			}
+			return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(`{"ok":false,"error_code":400}`))}, nil
+		case 2:
+			if !strings.HasSuffix(r.URL.Path, "/sendMessage") {
+				t.Fatal("expected text fallback")
+			}
+		default:
+			t.Fatal("unexpected retry")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})}
+	a := &app{bot: "test-token"}
+	err := a.sendTelegramOrder(context.Background(), telegramOrderPayload("123", "ABC123", "Apple", "buyer@example.com", 14000))
+	if err != nil || calls != 2 {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}
