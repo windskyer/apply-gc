@@ -1,7 +1,8 @@
 # Uses an existing host MySQL server, following novel-tts deployment conventions.
 services:
-  api:
+  apply-gc:
     image: ${APP_IMAGE:-apply-gc}:${APP_VERSION:-local}
+    container_name: apply-gc
     build:
       context: .
       dockerfile: server/Dockerfile
