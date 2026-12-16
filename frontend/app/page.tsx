@@ -1,10 +1,38 @@
 'use client';
+import dynamic from 'next/dynamic';
 import { useAutoRefresh } from '@/lib/use-auto-refresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ReceiptText, ChevronDown, CreditCard, Gift, Mail, PackageCheck, RefreshCw, Search, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { Brand, Footer } from '@/components/brand';
 import { Access, Order, Product, api, date, deliveryStatus, message, money, status } from '@/lib/api';
-export default function Store() {
+
+const Admin = dynamic(() => import('./admin/admin-console'), {
+  loading: () => <main className="admin-login" role="status">正在加载工作台…</main>,
+});
+
+export default function Home() {
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => {
+    function syncHash() {
+      setAdmin(window.location.hash === '#admin');
+    }
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
+
+  useEffect(() => {
+    if (admin) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    } else if (location.hash === '#shop' || location.hash === '#lookup') {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' });
+    }
+  }, [admin]);
+
+  return admin ? <Admin/> : <Store/>;
+}
+
+function Store() {
   const [products, setProducts] = useState<Product[]>([]), [loading, setLoading] = useState(true), [productError, setProductError] = useState('');
   const [selected, setSelected] = useState(''), [email, setEmail] = useState(''), [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(''), [notice, setNotice] = useState(''), [current, setCurrent] = useState<Access | null>(null), [order, setOrder] = useState<Order | null>(null);
@@ -16,7 +44,7 @@ export default function Store() {
   const [qrFailed, setQrFailed] = useState(false);
   const active = products.find(p => p.id === selected);
   const loadProducts = useCallback(async () => { setLoading(true); setProductError(''); try { setProducts(await api<Product[]>('/api/products')); } catch (e) { setProductError(message(e)); } finally { setLoading(false); } }, []);
-  useEffect(() => { void loadProducts(); }, [loadProducts]);
+  useEffect(() => { if (location.hash !== '#admin') void loadProducts(); }, [loadProducts]);
   useEffect(() => {
     // Remove credentials persisted by older versions on shared browsers.
     try { localStorage.removeItem('gc-order'); } catch { /* Storage may be unavailable. */ }

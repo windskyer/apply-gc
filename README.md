@@ -77,7 +77,7 @@ make logs
 
 将 `deploy/nginx/gc.conf` 放到现有 Nginx 的 `tts.conf` 同目录，确保 `gc.flftuu.com` 的 DNS、证书和 FRP 8080 转发就绪，检查 Nginx 配置后重载。
 
-打开 `https://gc.flftuu.com/admin.html`，输入 `.env` 中自行设置的 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`（至少 8 个字符），添加商品和库存。售价单位是人民币分，兑换码每行一个，每批最多 1,000 条。系统去除空白并转为大写后，要求以 X 开头，共 16 位英文字母或数字。格式错误或重复时整批取消导入。格式检查无法确认是否已兑换。
+打开 `https://gc.flftuu.com/#admin`，输入 `.env` 中自行设置的 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`（至少 8 个字符），添加商品和库存。售价单位是人民币分，兑换码每行一个，每批最多 1,000 条。系统去除空白并转为大写后，要求以 X 开头，共 16 位英文字母或数字。格式错误或重复时整批取消导入。格式检查无法确认是否已兑换。
 
 也可以在自己的电脑建立后台访问隧道：
 
@@ -85,7 +85,7 @@ make logs
 ssh -N -L 18080:127.0.0.1:8080 用户名@服务器
 ```
 
-建立隧道后，打开 `http://127.0.0.1:18080/admin.html`。
+建立隧道后，打开 `http://127.0.0.1:18080/#admin`。
 
 ## 以后怎么用
 
@@ -100,7 +100,7 @@ ssh -N -L 18080:127.0.0.1:8080 用户名@服务器
 ## 前端开发
 
 前端采用 Next.js 16、React 19、TypeScript、Tailwind CSS 4 和 Lucide 图标，源码位于 `frontend/`。
-商城为 `/`，后台为 `/admin.html`。Next.js 静态导出后仍由 Go 服务提供页面，不需要额外运行 Node 服务。
+商城为 `/`，后台为 `/#admin`。Next.js 静态导出后仍由 Go 服务提供页面，不需要额外运行 Node 服务。
 
 ```sh
 cd frontend

@@ -668,6 +668,10 @@ func main() {
 	mux.HandleFunc("POST /api/admin/orders/{id}/delete", a.adminOnly(a.deleteOrder))
 	mux.HandleFunc("POST /api/admin/review", a.adminOnly(a.reviewHTTP))
 	mux.HandleFunc("POST /api/admin/payment-qr", a.adminOnly(a.uploadPaymentQR))
+	// Old static exports may still exist in web/ after an in-place upgrade.
+	mux.HandleFunc("GET /admin", http.NotFound)
+	mux.HandleFunc("GET /admin/", http.NotFound)
+	mux.HandleFunc("GET /admin.html", http.NotFound)
 	static := http.FileServer(http.Dir("../web"))
 	mux.Handle("GET /qr/{file}", a.paymentQRImage(static))
 	mux.Handle("/", static)
