@@ -25,7 +25,7 @@ func mailConfigured() bool {
 	return env("RESEND_API_KEY") != "" && env("RESEND_FROM_EMAIL") != ""
 }
 
-func sendMail(ctx context.Context, to, subject, body string) error {
+func sendMail(ctx context.Context, to, subject, body string, htmlBody ...string) error {
 	if !mailConfigured() {
 		return errors.New("Resend not configured")
 	}
@@ -38,7 +38,11 @@ func sendMail(ctx context.Context, to, subject, body string) error {
 	if _, err := mail.ParseAddress(from); err != nil {
 		return errors.New("invalid RESEND_FROM_EMAIL address")
 	}
-	payload, err := json.Marshal(map[string]any{"from": from, "to": []string{to}, "subject": subject, "text": body})
+	message := map[string]any{"from": from, "to": []string{to}, "subject": subject, "text": body}
+	if len(htmlBody) > 0 && htmlBody[0] != "" {
+		message["html"] = htmlBody[0]
+	}
+	payload, err := json.Marshal(message)
 	if err != nil {
 		return err
 	}
@@ -61,7 +65,7 @@ func sendMail(ctx context.Context, to, subject, body string) error {
 		decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&provider)
 		// Only approved error fields are retained; never log the raw response or payload.
 		clean := func(value string) string {
-			for _, secret := range append([]string{env("RESEND_API_KEY"), to, from, subject, body}, strings.Split(body, "\n")...) {
+			for _, secret := range append(append([]string{env("RESEND_API_KEY"), to, from, subject, body}, htmlBody...), strings.Split(body, "\n")...) {
 				if secret != "" {
 					value = strings.ReplaceAll(value, secret, "[REDACTED]")
 				}
@@ -257,8 +261,10 @@ func (a *app) sendMailJob(ctx context.Context) {
 	defer tx.Rollback()
 	var jid int64
 	var attempts int
-	var id, email string
-	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email,j.attempts FROM jobs j JOIN orders o ON o.id=j.order_id WHERE j.kind='mail' AND o.payment_status='confirmed' AND o.delivery_status='delivered' AND NOT j.done AND j.next_at<=now() ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email, &attempts)
+	var id, email, product string
+	var quantity int
+	var amount int64
+	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email,j.attempts,p.name,o.quantity,o.amount_cents FROM jobs j JOIN orders o ON o.id=j.order_id JOIN products p ON p.id=o.product_id WHERE j.kind='mail' AND o.payment_status='confirmed' AND o.delivery_status='delivered' AND NOT j.done AND j.next_at<=now() ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email, &attempts, &product, &quantity, &amount)
 	if errors.Is(e, sql.ErrNoRows) {
 		return
 	}
@@ -297,7 +303,12 @@ func (a *app) sendMailJob(ctx context.Context) {
 		slog.Error("mail_job.failed", "stage", "read_cards", "order_id", id, "error", "no gift cards assigned")
 		return
 	}
-	e = sendMail(ctx, email, "您的 Apple 礼品卡已发货 · 订单 "+id, "订单 "+id+" 已确认收款。\n礼品卡兑换码：\n"+strings.Join(codes, "\n")+"\n请妥善保管，请勿转发此邮件。")
+	text, html, e := renderDeliveryMail(id, product, quantity, amount, codes)
+	if e != nil {
+		slog.Error("mail_job.failed", "stage", "render_template", "order_id", id, "error", e)
+		return
+	}
+	e = sendMail(ctx, email, "您的 Apple 礼品卡已送达 · "+product, text, html)
 	if e != nil {
 		slog.Error("mail_job.failed", "stage", "send_mail", "job_id", jid, "order_id", id, "attempt", attempts+1, "retry_seconds", 300, "error", e)
 	}

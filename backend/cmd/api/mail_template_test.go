@@ -1,0 +1,54 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func TestDeliveryTemplate(t *testing.T) {
+	text, html, err := renderDeliveryMail("ABC123", "Apple US $20 <script>alert(1)</script>", 2, 28001, []string{"CARD-ONE", "CARD<TWO>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"ABC123", "280.01", "2 张", "CARD-ONE"} {
+		if !strings.Contains(text, value) || !strings.Contains(html, value) {
+			t.Fatalf("missing %s", value)
+		}
+	}
+	if strings.Contains(html, "<script>") || strings.Contains(html, "CARD<TWO>") || !strings.Contains(html, "CARD&lt;TWO&gt;") {
+		t.Fatal("dynamic HTML was not escaped")
+	}
+	if strings.Contains(text, `\n`) || !strings.Contains(text, "\n\n") {
+		t.Fatal("plaintext newlines broken")
+	}
+	if !strings.Contains(html, "max-width:600px") || !strings.Contains(html, "打开邮件查看兑换码") {
+		t.Fatal("missing responsive layout or safe preheader")
+	}
+}
+func TestDeliveryMailIncludesHTMLAndPlainText(t *testing.T) {
+	t.Setenv("RESEND_API_KEY", "test-key")
+	t.Setenv("RESEND_FROM_EMAIL", "GC <sender@example.com>")
+	old := mailClient
+	t.Cleanup(func() { mailClient = old })
+	text, html, err := renderDeliveryMail("ABC123", "Apple $20", 1, 14000, []string{"CARD-ONE"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mailClient = &http.Client{Transport: mailTransport(func(r *http.Request) (*http.Response, error) {
+		var payload struct{ Text, HTML string }
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.Text != text || payload.HTML != html {
+			t.Fatal("missing multipart alternatives")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"id":"test"}`))}, nil
+	})}
+	if err := sendMail(context.Background(), "buyer@example.com", "礼品卡已送达", text, html); err != nil {
+		t.Fatal(err)
+	}
+}
