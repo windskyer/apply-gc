@@ -123,8 +123,8 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	addr, e := mail.ParseAddress(v.Email)
-	if e != nil || addr.Address != v.Email || v.Quantity < 1 || v.Quantity > 5 {
-		fail(w, 400, "邮箱或数量无效")
+	if e != nil || addr.Address != v.Email || v.Quantity != 1 {
+		fail(w, 400, "邮箱无效或购买数量不是 1 张")
 		return
 	}
 	ctx := r.Context()
@@ -139,10 +139,6 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	e = tx.QueryRowContext(ctx, `SELECT price_cents,payment_qr FROM products WHERE id=? AND active FOR SHARE`, v.ProductID).Scan(&price, &qr)
 	if e != nil {
 		fail(w, 400, "商品不可购买")
-		return
-	}
-	if qr != "" && v.Quantity != 1 {
-		fail(w, 400, "固定金额收款码每单限购一张，请分别下单")
 		return
 	}
 	if qr == "" {
