@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -72,8 +73,28 @@ func (a *app) telegramCall(ctx context.Context, method string, payload any, resu
 	return nil
 }
 
+// Telegram supports a small HTML subset; every dynamic field is escaped.
+func telegramOrderText(id, name, email string, amount int64, status string, actor int64, mailEnabled bool) string {
+	title, detail := "🧾 待核实收款", "请先核对微信实际到账与付款备注，再选择下方操作。"
+	switch status {
+	case "confirmed":
+		title = "✅ 已确认收款"
+		detail = "兑换码已交付，买家可在商城查单。\n邮件：已加入发送队列。"
+		if !mailEnabled {
+			detail = "兑换码已交付，买家可在商城查单。\n邮件：服务未配置，配置后会继续发送。"
+		}
+	case "rejected":
+		title = "❌ 未确认收款"
+		detail = "订单未通过审核，占用库存已释放。"
+	}
+	text := fmt.Sprintf("<b>GC · %s</b>\n\n<b>订单金额　¥ %d.%02d</b>\n\n订单号　<code>%s</code>\n商品　　%s\n邮箱　　<code>%s</code>\n\n%s", title, amount/100, amount%100, html.EscapeString(id), html.EscapeString(name), html.EscapeString(email), detail)
+	if actor != 0 {
+		text += fmt.Sprintf("\n\n处理人　<code>%d</code>", actor)
+	}
+	return text
+}
 func telegramOrderPayload(chat, id, name, email string, amount int64) map[string]any {
-	return map[string]any{"chat_id": chat, "text": fmt.Sprintf("🧾 礼品卡订单 · 待核实收款\n订单号：%s\n商品：%s\n买家：%s\n应收：¥%.2f\n请核对微信实际到账及订单备注。", id, name, email, float64(amount)/100), "reply_markup": map[string]any{"inline_keyboard": [][]any{{map[string]string{"text": "✅ 确认收款", "callback_data": "gc:confirm:" + id}, map[string]string{"text": "❌ 未收款", "callback_data": "gc:reject:" + id}}}}}
+	return map[string]any{"chat_id": chat, "parse_mode": "HTML", "text": telegramOrderText(id, name, email, amount, "review", 0, false), "reply_markup": map[string]any{"inline_keyboard": [][]any{{map[string]string{"text": "✅ 确认收款", "callback_data": "gc:confirm:" + id}, map[string]string{"text": "❌ 未收款", "callback_data": "gc:reject:" + id}}}}}
 }
 
 func (a *app) handleTelegramCallback(ctx context.Context, c telegramCallback) {
@@ -85,16 +106,16 @@ func (a *app) handleTelegramCallback(ctx context.Context, c telegramCallback) {
 	v, authorized := a.callbackReview(c)
 	if !authorized {
 		slog.Warn("telegram_callback.denied", "actor", c.From.ID)
-		answer("无权操作或按钮无效")
+		answer("⛔ 无权操作或按钮已失效")
 		return
 	}
 	// Answer before editing the message so Telegram stops the button spinner.
 	if err := a.review(ctx, v); err != nil {
 		slog.Error("telegram_callback.review_failed", "order_id", v.OrderID, "error", err)
-		answer("处理未完成，请核对订单状态或稍后重试")
+		answer("⚠️ 处理未完成，请核对订单状态后重试")
 		return
 	}
-	answer("订单已处理")
+	answer("✅ 订单已处理，正在更新消息")
 	var name, email, status string
 	var amount int64
 	var actor int64
@@ -103,16 +124,12 @@ func (a *app) handleTelegramCallback(ctx context.Context, c telegramCallback) {
 		slog.Error("telegram_callback.read_failed", "order_id", v.OrderID, "error", err)
 		return
 	}
-	detail := "❌ 未确认收款，库存已释放。"
-	if status == "confirmed" {
-		detail = "✅ 已确认收款，兑换码已交付，发卡邮件已加入发送队列。"
-	}
-	text := fmt.Sprintf("🧾 礼品卡订单\n订单号：%s\n商品：%s\n买家：%s\n应收：¥%.2f\n%s\n处理人：%d", v.OrderID, name, email, float64(amount)/100, detail, actor)
+	text := telegramOrderText(v.OrderID, name, email, amount, status, actor, mailConfigured())
 	if c.Message.ID == 0 {
 		slog.Warn("telegram_callback.message_missing", "order_id", v.OrderID)
 		return
 	}
-	err = a.telegramCall(ctx, "editMessageText", map[string]any{"chat_id": c.Message.Chat.ID, "message_id": c.Message.ID, "text": text, "reply_markup": map[string]any{"inline_keyboard": [][]any{}}}, nil)
+	err = a.telegramCall(ctx, "editMessageText", map[string]any{"chat_id": c.Message.Chat.ID, "message_id": c.Message.ID, "parse_mode": "HTML", "text": text, "reply_markup": map[string]any{"inline_keyboard": [][]any{}}}, nil)
 	if err != nil && !strings.Contains(err.Error(), "message is not modified") {
 		slog.Error("telegram_callback.edit_failed", "order_id", v.OrderID, "error", err)
 	}

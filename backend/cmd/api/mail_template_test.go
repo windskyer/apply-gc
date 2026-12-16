@@ -52,3 +52,31 @@ func TestDeliveryMailIncludesHTMLAndPlainText(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestVerificationMailTemplate(t *testing.T) {
+	text, html, err := renderVerificationMail("012345")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"012345", "10 分钟", "查询订单"} {
+		if !strings.Contains(text, want) || !strings.Contains(html, want) {
+			t.Fatalf("missing %s", want)
+		}
+	}
+	if !strings.Contains(html, "GC") || !strings.Contains(html, "max-width:600px") || !strings.Contains(html, "letter-spacing:6px") {
+		t.Fatal("verification template layout missing")
+	}
+	start := strings.Index(html, "display:none")
+	if start < 0 {
+		t.Fatal("missing preheader")
+	}
+	end := strings.Index(html[start:], "</div>")
+	if start < 0 || end < 0 || strings.Contains(html[start:start+end], "012345") {
+		t.Fatal("code in inbox preheader")
+	}
+	for _, invalid := range []string{"12345", "1234567", "<code>", "ABCDEF"} {
+		if _, _, err := renderVerificationMail(invalid); err == nil {
+			t.Fatal("invalid verification code accepted")
+		}
+	}
+}

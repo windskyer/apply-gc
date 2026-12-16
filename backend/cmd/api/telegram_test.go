@@ -110,3 +110,37 @@ func TestTelegramUnauthorizedCallbackDoesNotAccessDB(t *testing.T) {
 		t.Fatalf("calls=%d", calls)
 	}
 }
+
+func TestTelegramMessageStylesAndEscaping(t *testing.T) {
+	for _, status := range []string{"review", "confirmed", "rejected"} {
+		text := telegramOrderText("ABC123", "Apple <gift> & card", "buyer&test@example.com", 14001, status, 42, true)
+		for _, want := range []string{"<b>", "<code>ABC123</code>", "140.01", "Apple &lt;gift&gt; &amp; card", "buyer&amp;test@example.com", "<code>42</code>"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("%s missing %s", status, want)
+			}
+		}
+		if strings.Contains(text, "<gift>") {
+			t.Fatal("unescaped product")
+		}
+		switch status {
+		case "review":
+			if !strings.Contains(text, "待核实收款") {
+				t.Fatal(text)
+			}
+		case "confirmed":
+			if !strings.Contains(text, "已加入发送队列") || strings.Contains(text, "邮件已送达") {
+				t.Fatal(text)
+			}
+		case "rejected":
+			if !strings.Contains(text, "库存已释放") || strings.Contains(text, "发送队列") {
+				t.Fatal(text)
+			}
+		}
+	}
+	if text := telegramOrderText("ABC123", "Apple", "buyer@example.com", 14000, "confirmed", 42, false); !strings.Contains(text, "服务未配置") {
+		t.Fatal(text)
+	}
+	if telegramOrderPayload("123", "ABC123", "Apple", "buyer@example.com", 14000)["parse_mode"] != "HTML" {
+		t.Fatal("HTML mode missing")
+	}
+}

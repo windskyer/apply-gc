@@ -137,6 +137,9 @@ func TestPurchaseTransaction(t *testing.T) {
 				t.Fatal("wrong notification order")
 			}
 		case strings.HasSuffix(req.URL.Path, "/editMessageText"):
+			if payload["parse_mode"] != "HTML" {
+				t.Fatal("message edit missing HTML mode")
+			}
 			edited++
 			if !strings.Contains(payload["text"].(string), "已确认收款") || strings.Contains(payload["text"].(string), "TEST-CARD") {
 				t.Fatal("incorrect confirmation message")
@@ -198,6 +201,7 @@ func TestPurchaseTransaction(t *testing.T) {
 		var payload struct {
 			To   []string
 			Text string
+			HTML string
 		}
 		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
 			t.Fatal(err)
@@ -317,6 +321,45 @@ func TestPurchaseTransaction(t *testing.T) {
 		a.verifyCode(w, r)
 		if w.Code != 401 {
 			t.Fatalf("attempt limit %d: %d", i, w.Code)
+		}
+	}
+
+	// A valid token for one order cannot read another customer's order.
+	if _, e = db.ExecContext(ctx, `INSERT INTO orders(id,email,token_hash,product_id,quantity,amount_cents,payment_qr,expires_at) VALUES('OTHER1','other@example.com',?,'us25',1,19000,'/qr/us25.png',UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE)`, hash("other-private-token")); e != nil {
+		t.Fatal(e)
+	}
+	for _, token := range []string{"", order["access_token"]} {
+		request := httptest.NewRequest("GET", "/api/orders/OTHER1", nil)
+		request.SetPathValue("id", "OTHER1")
+		if token != "" {
+			request.Header.Set("Authorization", "Bearer "+token)
+		}
+		result := httptest.NewRecorder()
+		a.order(result, request)
+		if result.Code != 404 || strings.Contains(result.Body.String(), "other@example.com") {
+			t.Fatal("cross-customer order access")
+		}
+	}
+	// Successful email verification returns only that email's orders.
+	if _, e = db.ExecContext(ctx, `UPDATE email_codes SET attempts=0,code_hash=?,expires_at=UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE WHERE email=?`, hash(email+":123456"), email); e != nil {
+		t.Fatal(e)
+	}
+	verified := httptest.NewRecorder()
+	a.verifyCode(verified, httptest.NewRequest("POST", "/", strings.NewReader(`{"email":"test@example.com","code":"123456"}`)))
+	if verified.Code != 200 {
+		t.Fatalf("email verification: %d %s", verified.Code, verified.Body.String())
+	}
+	var accesses []map[string]string
+	if e = json.Unmarshal(verified.Body.Bytes(), &accesses); e != nil {
+		t.Fatal(e)
+	}
+	if len(accesses) == 0 {
+		t.Fatal("own orders missing")
+	}
+	for _, access := range accesses {
+		var owner string
+		if e = db.QueryRowContext(ctx, `SELECT email FROM orders WHERE id=?`, access["id"]).Scan(&owner); e != nil || owner != email {
+			t.Fatal("verification returned another customer's order")
 		}
 	}
 

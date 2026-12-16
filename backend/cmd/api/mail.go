@@ -161,7 +161,13 @@ func (a *app) sendCode(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "提交失败")
 		return
 	}
-	if e = sendMail(ctx, v.Email, "GC order verification code", "您的订单查询验证码："+code+"\n10 分钟有效。请勿向他人透露。"); e != nil {
+	text, html, e := renderVerificationMail(code)
+	if e != nil {
+		logging.From(ctx).Error("mail.render_failed", "kind", "verification", "error", e)
+		fail(w, 500, "邮件生成失败")
+		return
+	}
+	if e = sendMail(ctx, v.Email, "GC · 订单查询验证码", text, html); e != nil {
 		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 502, "邮件发送失败，请稍后再试")
 		return
