@@ -1,9 +1,0 @@
-# Bootstrap for gc.flftuu.com; load in Nginx's http context.
-server {
-    listen 80;
-    server_name gc.flftuu.com;
-    location ^~ /.well-known/acme-challenge/ {
-        root /var/www/acme;
-    }
-    location / { return 503; }
-}

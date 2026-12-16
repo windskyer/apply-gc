@@ -30,10 +30,10 @@ import (
 )
 
 type app struct {
-	db                       *sql.DB
-	box                      cipher.AEAD
-	admin, secret, bot, chat string
-	admins                   map[int64]bool
+	db               *sql.DB
+	box              cipher.AEAD
+	admin, bot, chat string
+	admins           map[int64]bool
 }
 
 func env(k string) string { return strings.TrimSpace(os.Getenv(k)) }
@@ -135,20 +135,20 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var price int64
- var qr string
+	var qr string
 	e = tx.QueryRowContext(ctx, `SELECT price_cents,payment_qr FROM products WHERE id=? AND active FOR SHARE`, v.ProductID).Scan(&price, &qr)
 	if e != nil {
 		fail(w, 400, "商品不可购买")
 		return
 	}
- if qr != "" && v.Quantity != 1 {
-  fail(w, 400, "固定金额收款码每单限购一张，请分别下单")
-  return
- }
- if qr == "" {
-  fail(w, 409, "商品尚未配置收款码，请联系商家")
-  return
- }
+	if qr != "" && v.Quantity != 1 {
+		fail(w, 400, "固定金额收款码每单限购一张，请分别下单")
+		return
+	}
+	if qr == "" {
+		fail(w, 409, "商品尚未配置收款码，请联系商家")
+		return
+	}
 	rows, e := tx.QueryContext(ctx, `SELECT id FROM gift_cards WHERE product_id=? AND order_id IS NULL ORDER BY id LIMIT ? FOR UPDATE SKIP LOCKED`, v.ProductID, v.Quantity)
 	if e != nil {
 		fail(w, 500, "库存读取失败")
@@ -322,34 +322,6 @@ func (a *app) reviewHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, 200, map[string]bool{"ok": true})
 }
-func (a *app) callback(w http.ResponseWriter, r *http.Request) {
-	body, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
-	stamp := r.Header.Get("X-GC-Timestamp")
-	ts, err := strconv.ParseInt(stamp, 10, 64)
-	mac := hmac.New(sha256.New, []byte(a.secret))
-	mac.Write([]byte(stamp + "."))
-	mac.Write(body)
-	sig, er := hex.DecodeString(r.Header.Get("X-GC-Signature"))
-	if e != nil || err != nil || er != nil || time.Since(time.Unix(ts, 0)).Abs() > 5*time.Minute || !hmac.Equal(sig, mac.Sum(nil)) {
-		fail(w, 403, "无效签名")
-		return
-	}
-	var v struct {
-		OrderID string `json:"order_id"`
-		Action  string `json:"action"`
-		Actor   int64  `json:"actor"`
-		ChatID  string `json:"chat_id"`
-	}
-	if json.Unmarshal(body, &v) != nil || !a.admins[v.Actor] || v.ChatID != a.chat {
-		fail(w, 403, "管理员未授权")
-		return
-	}
-	if e = a.review(r.Context(), review{v.OrderID, v.Action, v.Actor}); e != nil {
-		fail(w, 409, e.Error())
-		return
-	}
-	reply(w, 200, map[string]bool{"ok": true})
-}
 func (a *app) importCards(w http.ResponseWriter, r *http.Request) {
 	var v struct {
 		ProductID string   `json:"product_id"`
@@ -394,7 +366,7 @@ func (a *app) productAdmin(w http.ResponseWriter, r *http.Request) {
 		Face   int    `json:"face_usd"`
 		Price  int64  `json:"price_cents"`
 		Active bool   `json:"active"`
- QR string `json:"payment_qr"`
+		QR     string `json:"payment_qr"`
 	}
 	if !decode(w, r, &v) {
 		return
@@ -508,8 +480,8 @@ func main() {
 	}
 	block, _ := aes.NewCipher(key)
 	box, _ := cipher.NewGCM(block)
-	if len(env("ADMIN_TOKEN")) < 32 || len(env("GC_CALLBACK_SECRET")) < 32 {
-		log.Fatal("ADMIN_TOKEN and GC_CALLBACK_SECRET require at least 32 characters")
+	if len(env("ADMIN_TOKEN")) < 32 {
+		log.Fatal("ADMIN_TOKEN requires at least 32 characters")
 	}
 	db, e := database.Open(ctx)
 	if e != nil {
@@ -519,7 +491,7 @@ func main() {
 	if e = db.PingContext(ctx); e != nil {
 		log.Fatal(e)
 	}
-	a := &app{db: db, box: box, admin: env("ADMIN_TOKEN"), secret: env("GC_CALLBACK_SECRET"), bot: env("TG_BOT_TOKEN"), chat: env("TG_CHAT_ID"), admins: map[int64]bool{}}
+	a := &app{db: db, box: box, admin: env("ADMIN_TOKEN"), bot: env("TG_BOT_TOKEN"), chat: env("TG_CHAT_ID"), admins: map[int64]bool{}}
 	for _, s := range strings.Split(env("TG_ADMIN_IDS"), ",") {
 		id, e := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 		if e == nil {
@@ -533,7 +505,6 @@ func main() {
 	mux.HandleFunc("POST /api/orders", a.create)
 	mux.HandleFunc("GET /api/orders/{id}", a.order)
 	mux.HandleFunc("POST /api/orders/{id}/paid-notice", a.notice)
-	mux.HandleFunc("POST /internal/telegram/callback", a.callback)
 	mux.HandleFunc("POST /api/admin/products", a.adminOnly(a.productAdmin))
 	mux.HandleFunc("POST /api/admin/cards", a.adminOnly(a.importCards))
 	mux.HandleFunc("GET /api/admin/orders", a.adminOnly(a.adminOrders))
@@ -547,6 +518,7 @@ func main() {
 		reply(w, 200, map[string]bool{"ok": true})
 	})
 	go a.worker(ctx)
+	go a.telegramPoll(ctx)
 	limited := rateLimit(mux)
 	srv := &http.Server{Addr: listenAddr(), Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")

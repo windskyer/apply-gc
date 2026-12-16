@@ -1,6 +1,6 @@
 .env
 server/api
-web/qr.jpg
+#web/qr.jpg
 .DS_Store
 __pycache__/
 

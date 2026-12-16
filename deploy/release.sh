@@ -1,10 +1,10 @@
 #!/bin/sh
-# Build a named release, explicitly initialize tables, and wait for health.
-# Before running, back up MySQL and keep the previous image/version for rollback.
+# 构建镜像、更新表结构、启动服务并等待健康检查。
+# 更新前备份数据库，保留旧镜像。
 set -eu
 cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-[ "$#" -eq 1 ] || { echo 'Usage: deploy/release.sh VERSION' >&2; exit 1; }
-case "$1" in ""|*[!a-zA-Z0-9_.-]*|[.-]*) echo 'Invalid image version' >&2; exit 1;; esac
+[ "$#" -eq 1 ] || { echo '用法：deploy/release.sh 版本号' >&2; exit 1; }
+case "$1" in ""|*[!a-zA-Z0-9_.-]*|[.-]*) echo '镜像版本号无效' >&2; exit 1;; esac
 export APP_VERSION="$1"
 docker compose build api
 ./deploy/preflight.sh
@@ -14,7 +14,7 @@ attempt=0
 until docker compose exec -T api ./api -healthcheck; do
     attempt=$((attempt+1))
     if [ "$attempt" -ge 12 ]; then
-        echo 'Release unhealthy; inspect docker compose logs --tail=100 api. No automatic rollback was attempted.' >&2
+        echo '启动后健康检查失败，请执行 make logs 查看日志；未自动回滚。' >&2
         exit 1
     fi
     sleep 5
@@ -29,4 +29,4 @@ awk -v version="$APP_VERSION" '
     END {if (!found) print "APP_VERSION=" version}
 ' .env > "$pending"
 mv "$pending" .env
-echo "Release $APP_VERSION is healthy. Run the acceptance checklist in docs/DEPLOYMENT.md."
+echo "Release $APP_VERSION is healthy. 部署完成，请按 README.md 验证通知和发卡。"

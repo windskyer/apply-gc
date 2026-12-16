@@ -3,15 +3,10 @@ package main
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestCardEncryption(t *testing.T) {
@@ -33,30 +28,6 @@ func TestCardEncryption(t *testing.T) {
 	}
 	if _, e = a.decrypt("bad"); e == nil {
 		t.Fatal("invalid ciphertext accepted")
-	}
-}
-func TestCallbackRejectsUntrustedRequests(t *testing.T) {
-	a := &app{secret: strings.Repeat("s", 32), chat: "123", admins: map[int64]bool{1: true}}
-	for _, tc := range []struct {
-		name, body string
-		offset     time.Duration
-		validSig   bool
-	}{{"bad signature", `{}`, 0, false}, {"expired", `{}`, -10 * time.Minute, true}, {"unknown admin", `{"actor":2,"chat_id":"123"}`, 0, true}, {"wrong chat", `{"actor":1,"chat_id":"999"}`, 0, true}} {
-		t.Run(tc.name, func(t *testing.T) {
-			stamp := strconv.FormatInt(time.Now().Add(tc.offset).Unix(), 10)
-			r := httptest.NewRequest("POST", "/internal/telegram/callback", strings.NewReader(tc.body))
-			r.Header.Set("X-GC-Timestamp", stamp)
-			if tc.validSig {
-				m := hmac.New(sha256.New, []byte(a.secret))
-				m.Write([]byte(stamp + "." + tc.body))
-				r.Header.Set("X-GC-Signature", hex.EncodeToString(m.Sum(nil)))
-			}
-			w := httptest.NewRecorder()
-			a.callback(w, r)
-			if w.Code != 403 {
-				t.Fatalf("got %d", w.Code)
-			}
-		})
 	}
 }
 func TestAdminRequiresToken(t *testing.T) {

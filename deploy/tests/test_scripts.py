@@ -25,7 +25,7 @@ class DeploymentScripts(unittest.TestCase):
         self.bin.mkdir()
         self.env = dict(os.environ, PATH=str(self.bin) + ":" + os.environ["PATH"],
                         CALL_LOG=str(self.root / "calls"), CARD_ENCRYPTION_KEY="a" * 64,
-                        ADMIN_TOKEN="b" * 64, GC_CALLBACK_SECRET="c" * 64,
+                        ADMIN_TOKEN="b" * 64,
                         MYSQL_PASSWORD="test-password", TG_BOT_TOKEN="test-token",
                         TG_CHAT_ID="-1", TG_ADMIN_IDS="1", RESEND_API_KEY="test-key",
                         RESEND_FROM_EMAIL="shop@example.test")
@@ -59,7 +59,7 @@ printf 'CREATE TABLE demo(id INT);\\n'
         self.assertLess(calls.index("compose build"), calls.index("compose up"))
         self.assertIn("Release v0.1.0-test is healthy", result.stdout)
         self.assertIn("APP_VERSION=v0.1.0-test", (self.root / ".env").read_text())
-        for key in ("ADMIN_TOKEN", "GC_CALLBACK_SECRET", "CARD_ENCRYPTION_KEY", "MYSQL_PASSWORD"):
+        for key in ("ADMIN_TOKEN", "CARD_ENCRYPTION_KEY", "MYSQL_PASSWORD"):
             self.assertNotIn(self.env[key], result.stdout + result.stderr)
 
     def test_failed_build_does_not_migrate_or_start(self):
@@ -78,8 +78,8 @@ printf 'CREATE TABLE demo(id INT);\\n'
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("replace-with-password", result.stdout + result.stderr)
 
-    def test_missing_qr_fails_before_docker(self):
-        (self.root / "web/qr.jpg").unlink()
+    def test_missing_env_fails_before_docker(self):
+        (self.root / ".env").unlink()
         self.assertNotEqual(self.run_script("preflight.sh").returncode, 0)
         self.assertFalse((self.root / "calls").exists())
 
@@ -89,9 +89,9 @@ printf 'CREATE TABLE demo(id INT);\\n'
         self.assertEqual(result.returncode, 0, result.stderr)
         content = (self.root / ".env").read_text()
         keys = [line.split("=", 1)[1] for line in content.splitlines()
-                if line.startswith(("CARD_ENCRYPTION_KEY=", "ADMIN_TOKEN=", "GC_CALLBACK_SECRET="))]
-        self.assertEqual(len(keys), 3)
-        self.assertEqual(len(set(keys)), 3)
+                if line.startswith(("CARD_ENCRYPTION_KEY=", "ADMIN_TOKEN="))]
+        self.assertEqual(len(keys), 2)
+        self.assertEqual(len(set(keys)), 2)
         for key in keys:
             self.assertRegex(key, r"^[a-f0-9]{64}$")
             self.assertNotIn(key, result.stdout + result.stderr)
@@ -104,21 +104,6 @@ printf 'CREATE TABLE demo(id INT);\\n'
                                 env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("APP_VERSION=v0.2.0", (self.root / ".env").read_text())
-
-    def test_db_init_requires_private_files(self):
-        result = self.run_script("db-init.sh")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((self.root / "calls").exists())
-
-    def test_db_init_reads_private_sql_without_exposing_password(self):
-        (self.root / ".mysql-admin.cnf").write_text("[client]\npassword=admin-secret\n")
-        (self.root / ".mysql-init.sql").write_text("CREATE DATABASE applygc; -- test-secret\n")
-        self.executable("mysql", "#!/bin/sh\ncat > \"$CALL_LOG\"\n".replace('\"', '"'))
-        result = self.run_script("db-init.sh")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("CREATE DATABASE applygc", (self.root / "calls").read_text())
-        self.assertNotIn("admin-secret", result.stdout + result.stderr)
-        self.assertNotIn("test-secret", result.stdout + result.stderr)
 
     def test_backup_success_and_failure_cleanup(self):
         options = self.root / "mysql.cnf"

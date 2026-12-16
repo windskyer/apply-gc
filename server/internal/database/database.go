@@ -33,9 +33,6 @@ func Config() *mysql.Config {
 	c.ReadTimeout = 20 * time.Second
 	c.WriteTimeout = 20 * time.Second
 	c.Params = map[string]string{"charset": "utf8mb4", "time_zone": "'+00:00'"}
-	if mode := value("MYSQL_TLS", ""); mode != "" {
-		c.TLSConfig = mode
-	}
 	return c
 }
 func Open(ctx context.Context) (*sql.DB, error) {

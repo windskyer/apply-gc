@@ -7,7 +7,7 @@ import (
 )
 
 func TestConfigRoundTrip(t *testing.T) {
-	for k, v := range map[string]string{"MYSQL_HOST": "::1", "MYSQL_PORT": "3307", "MYSQL_DATABASE": "applygc_test", "MYSQL_USER": "gc", "MYSQL_PASSWORD": "p@ss:/?#& %=中文", "MYSQL_TLS": "true"} {
+	for k, v := range map[string]string{"MYSQL_HOST": "::1", "MYSQL_PORT": "3307", "MYSQL_DATABASE": "applygc_test", "MYSQL_USER": "gc", "MYSQL_PASSWORD": "p@ss:/?#& %=中文"} {
 		t.Setenv(k, v)
 	}
 	c := Config()
@@ -15,12 +15,12 @@ func TestConfigRoundTrip(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if parsed.Passwd != c.Passwd || parsed.DBName != "applygc_test" || parsed.Addr != "[::1]:3307" || !parsed.ParseTime || parsed.Loc != time.UTC || parsed.Params["time_zone"] != "'+00:00'" || parsed.TLSConfig != "true" {
+	if parsed.Passwd != c.Passwd || parsed.DBName != "applygc_test" || parsed.Addr != "[::1]:3307" || !parsed.ParseTime || parsed.Loc != time.UTC || parsed.Params["time_zone"] != "'+00:00'" {
 		t.Fatal("MySQL configuration did not round-trip")
 	}
 }
 func TestConfigDefaults(t *testing.T) {
-	for _, k := range []string{"MYSQL_HOST", "MYSQL_PORT", "MYSQL_DATABASE", "MYSQL_USER", "MYSQL_TLS"} {
+	for _, k := range []string{"MYSQL_HOST", "MYSQL_PORT", "MYSQL_DATABASE", "MYSQL_USER"} {
 		t.Setenv(k, "")
 	}
 	c := Config()
