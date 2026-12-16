@@ -1,13 +1,16 @@
 package main
 
 import (
+	"apply-gc/internal/logging"
 	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/mail"
@@ -72,6 +75,7 @@ func (a *app) sendCode(w http.ResponseWriter, r *http.Request) {
 	}
 	n, e := rand.Int(rand.Reader, big.NewInt(1000000))
 	if e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "生成失败")
 		return
 	}
@@ -79,17 +83,20 @@ func (a *app) sendCode(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	tx, e := a.db.BeginTx(ctx, nil)
 	if e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "提交失败")
 		return
 	}
 	defer tx.Rollback()
 	_, e = tx.ExecContext(ctx, `INSERT INTO email_codes(email,code_hash,expires_at,sent_at) VALUES(?,'',UTC_TIMESTAMP(6),'1970-01-01 00:00:01') ON DUPLICATE KEY UPDATE email=email`, v.Email)
 	if e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "提交失败")
 		return
 	}
 	var sent time.Time
 	if e = tx.QueryRowContext(ctx, `SELECT sent_at FROM email_codes WHERE email=? FOR UPDATE`, v.Email).Scan(&sent); e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "提交失败")
 		return
 	}
@@ -99,14 +106,17 @@ func (a *app) sendCode(w http.ResponseWriter, r *http.Request) {
 	}
 	_, e = tx.ExecContext(ctx, `UPDATE email_codes SET code_hash=?,attempts=0,expires_at=UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE,sent_at=UTC_TIMESTAMP(6) WHERE email=?`, hash(v.Email+":"+code), v.Email)
 	if e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "提交失败")
 		return
 	}
 	if e = tx.Commit(); e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "提交失败")
 		return
 	}
 	if e = sendMail(ctx, v.Email, "GC order verification code", "您的订单查询验证码："+code+"\n10 分钟有效。请勿向他人透露。"); e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 502, "邮件发送失败，请稍后再试")
 		return
 	}
@@ -123,6 +133,7 @@ func (a *app) verifyCode(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	tx, e := a.db.BeginTx(ctx, nil)
 	if e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "验证失败")
 		return
 	}
@@ -130,10 +141,14 @@ func (a *app) verifyCode(w http.ResponseWriter, r *http.Request) {
 	var stored string
 	e = tx.QueryRowContext(ctx, `SELECT code_hash FROM email_codes WHERE email=? AND expires_at>UTC_TIMESTAMP(6) AND attempts<5 FOR UPDATE`, v.Email).Scan(&stored)
 	if e != nil {
+		if !errors.Is(e, sql.ErrNoRows) {
+			logging.From(ctx).Error("mail.verify_failed", "stage", "read_code", "error", e)
+		}
 		fail(w, 401, "验证码无效或已过期")
 		return
 	}
 	if _, e = tx.ExecContext(ctx, `UPDATE email_codes SET attempts=attempts+1 WHERE email=?`, v.Email); e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "验证失败")
 		return
 	}
@@ -144,14 +159,16 @@ func (a *app) verifyCode(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, e := tx.QueryContext(ctx, `SELECT id FROM orders WHERE email=? ORDER BY created_at DESC LIMIT 100 FOR UPDATE`, v.Email)
 	if e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "查询失败")
 		return
 	}
 	ids := []string{}
 	for rows.Next() {
 		var id string
-		if rows.Scan(&id) != nil {
+		if e = rows.Scan(&id); e != nil {
 			rows.Close()
+			logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 			fail(w, 500, "查询失败")
 			return
 		}
@@ -160,6 +177,7 @@ func (a *app) verifyCode(w http.ResponseWriter, r *http.Request) {
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "查询失败")
 		return
 	}
@@ -167,16 +185,19 @@ func (a *app) verifyCode(w http.ResponseWriter, r *http.Request) {
 	for _, id := range ids {
 		token := random()
 		if _, e = tx.ExecContext(ctx, `UPDATE orders SET token_hash=? WHERE id=?`, hash(token), id); e != nil {
+			logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 			fail(w, 500, "查询失败")
 			return
 		}
 		out = append(out, map[string]string{"id": id, "access_token": token})
 	}
 	if _, e = tx.ExecContext(ctx, `DELETE FROM email_codes WHERE email=?`, v.Email); e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "验证失败")
 		return
 	}
-	if tx.Commit() != nil {
+	if e = tx.Commit(); e != nil {
+		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "验证失败")
 		return
 	}
@@ -188,29 +209,37 @@ func (a *app) sendMailJob(ctx context.Context) {
 	}
 	tx, e := a.db.BeginTx(ctx, nil)
 	if e != nil {
+		slog.Error("mail_job.failed", "stage", "begin_transaction", "error", e)
 		return
 	}
 	defer tx.Rollback()
 	var jid int64
 	var id, email string
 	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email FROM jobs j JOIN orders o ON o.id=j.order_id WHERE j.kind='mail' AND NOT j.done AND j.next_at<=now() ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email)
+	if errors.Is(e, sql.ErrNoRows) {
+		return
+	}
 	if e != nil {
+		slog.Error("mail_job.failed", "stage", "read_job", "error", e)
 		return
 	}
 	rows, e := tx.QueryContext(ctx, `SELECT ciphertext FROM gift_cards WHERE order_id=? ORDER BY id`, id)
 	if e != nil {
+		slog.Error("mail_job.failed", "stage", "read_cards", "job_id", jid, "order_id", id, "error", e)
 		return
 	}
 	codes := []string{}
 	for rows.Next() {
 		var c string
-		if rows.Scan(&c) != nil {
+		if e = rows.Scan(&c); e != nil {
 			rows.Close()
+			slog.Error("mail_job.failed", "stage", "decode_cards", "job_id", jid, "order_id", id, "error", e)
 			return
 		}
 		s, e := a.decrypt(c)
 		if e != nil {
 			rows.Close()
+			slog.Error("mail_job.failed", "stage", "decode_cards", "job_id", jid, "order_id", id, "error", e)
 			return
 		}
 		codes = append(codes, s)
@@ -218,11 +247,23 @@ func (a *app) sendMailJob(ctx context.Context) {
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
+		slog.Error("mail_job.failed", "stage", "read_cards", "job_id", jid, "order_id", id, "error", e)
 		return
 	}
 	e = sendMail(ctx, email, "GC gift card delivery", "订单 "+id+" 已确认收款。\n礼品卡兑换码：\n"+strings.Join(codes, "\n")+"\n请妥善保管，请勿转发此邮件。")
+	if e != nil {
+		slog.Error("mail_job.failed", "stage", "send_mail", "job_id", jid, "order_id", id, "retry_seconds", 300, "error", e)
+	}
 	_, err := tx.ExecContext(ctx, `UPDATE jobs SET done=?,attempts=attempts+1,next_at=now()+INTERVAL 5 MINUTE WHERE id=?`, e == nil, jid)
-	if err == nil {
-		tx.Commit()
+	if err != nil {
+		slog.Error("mail_job.failed", "stage", "update_job", "job_id", jid, "error", err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		slog.Error("mail_job.failed", "stage", "commit", "job_id", jid, "error", err)
+		return
+	}
+	if e == nil {
+		slog.Info("mail_job.sent", "job_id", jid, "order_id", id)
 	}
 }

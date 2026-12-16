@@ -108,3 +108,17 @@ func TestAdminGETRateLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestShortOrderID(t *testing.T) {
+	for i := 0; i < 100; i++ {
+		id, err := newOrderID()
+		if err != nil || len(id) != 6 || !validOrderID(id) {
+			t.Fatalf("invalid order ID %q: %v", id, err)
+		}
+	}
+	for _, id := range []string{"181ff89c6f833a04a400cc96", "12345678", "abc123", "AB-123", "ABCDE!", "1234567", "123456789", "01234567", "abcd1234", strings.Repeat("z", 24)} {
+		if validOrderID(id) {
+			t.Fatalf("accepted invalid ID %q", id)
+		}
+	}
+}

@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -27,13 +28,15 @@ type telegramCallback struct {
 
 func (a *app) callbackReview(c telegramCallback) (review, bool) {
 	parts := strings.Split(c.Data, ":")
-	if !a.admins[c.From.ID] || strconv.FormatInt(c.Message.Chat.ID, 10) != a.chat || len(parts) != 3 || parts[0] != "gc" || (parts[1] != "confirm" && parts[1] != "reject") || len(parts[2]) != 24 {
+	if !a.admins[c.From.ID] || strconv.FormatInt(c.Message.Chat.ID, 10) != a.chat || len(parts) != 3 || parts[0] != "gc" || (parts[1] != "confirm" && parts[1] != "reject") || !validOrderID(parts[2]) {
 		return review{}, false
 	}
 	return review{parts[2], parts[1], c.From.ID}, true
 }
 
-// Never log transport errors: Telegram URLs contain the Bot token.
+var telegramClient = &http.Client{Timeout: 40 * time.Second}
+
+// Sanitize errors before returning them: request URLs contain the Bot token.
 func (a *app) telegramCall(ctx context.Context, method string, payload any, result any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -44,17 +47,23 @@ func (a *app) telegramCall(ctx context.Context, method string, payload any, resu
 		return errors.New("invalid Telegram request")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout: 40 * time.Second}).Do(req)
+	resp, err := telegramClient.Do(req)
 	if err != nil {
-		return errors.New("Telegram connection failed")
+		return fmt.Errorf("Telegram connection failed: %s", strings.ReplaceAll(err.Error(), a.bot, "[REDACTED]"))
 	}
 	defer resp.Body.Close()
 	var envelope struct {
-		OK     bool            `json:"ok"`
-		Result json.RawMessage `json:"result"`
+		OK          bool            `json:"ok"`
+		ErrorCode   int             `json:"error_code"`
+		Description string          `json:"description"`
+		Result      json.RawMessage `json:"result"`
 	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&envelope) != nil || resp.StatusCode != 200 || !envelope.OK {
-		return errors.New("Telegram API rejected request")
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&envelope); err != nil {
+		return fmt.Errorf("Telegram returned invalid JSON (HTTP %d)", resp.StatusCode)
+	}
+	if resp.StatusCode != 200 || !envelope.OK {
+		description := strings.ReplaceAll(envelope.Description, a.bot, "[REDACTED]")
+		return fmt.Errorf("Telegram API rejected request: HTTP %d code=%d description=%q", resp.StatusCode, envelope.ErrorCode, description)
 	}
 	if result != nil {
 		return json.Unmarshal(envelope.Result, result)
@@ -77,7 +86,7 @@ func (a *app) telegramPoll(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			log.Print("Telegram polling failed; check dedicated Bot token, webhook and network")
+			slog.Error("telegram_poll.failed", "error", err)
 			select {
 			case <-ctx.Done():
 				return
@@ -95,7 +104,9 @@ func (a *app) telegramPoll(ctx context.Context) {
 						text = "订单已处理"
 					}
 				}
-				_ = a.telegramCall(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": c.ID, "text": text}, nil)
+				if err := a.telegramCall(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": c.ID, "text": text}, nil); err != nil {
+					slog.Error("telegram_callback.answer_failed", "error", err)
+				}
 			}
 			offset = update.ID + 1
 		}

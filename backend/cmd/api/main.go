@@ -14,11 +14,14 @@ import (
 	"fmt"
 
 	"apply-gc/internal/database"
+	"apply-gc/internal/logging"
 	"apply-gc/migrations"
 	"database/sql"
 	"flag"
+	"github.com/go-sql-driver/mysql"
 	"io"
-	"log"
+	"log/slog"
+	"math/big"
 	"net/http"
 	"net/mail"
 	"os"
@@ -57,6 +60,32 @@ func random() string {
 		panic(e)
 	}
 	return hex.EncodeToString(b)
+}
+
+// Six uppercase letters/digits keep payment references easy to enter.
+func newOrderID() (string, error) {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	var id [6]byte
+	for i := range id {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
+		if err != nil {
+			return "", err
+		}
+		id[i] = alphabet[n.Int64()]
+	}
+	return string(id[:]), nil
+}
+func validOrderID(id string) bool {
+	if len(id) == 6 {
+		for _, c := range id {
+			if !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') {
+				return false
+			}
+		}
+		return true
+	}
+
+	return false
 }
 func hash(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
 func (a *app) encrypt(s string) string {
@@ -106,6 +135,7 @@ func (a *app) adminOnly(h http.HandlerFunc) http.HandlerFunc {
 func (a *app) products(w http.ResponseWriter, r *http.Request) {
 	rows, e := a.db.QueryContext(r.Context(), `SELECT p.id,p.name,p.face_usd,p.price_cents,p.payment_qr,(SELECT count(*) FROM gift_cards c WHERE c.product_id=p.id AND c.order_id IS NULL) FROM products p WHERE active ORDER BY face_usd`)
 	if e != nil {
+		logging.From(r.Context()).Error("products.failed", "error", e)
 		fail(w, 500, "读取失败")
 		return
 	}
@@ -115,13 +145,15 @@ func (a *app) products(w http.ResponseWriter, r *http.Request) {
 		var id, n, qr string
 		var usd int
 		var cents, stock int64
-		if rows.Scan(&id, &n, &usd, &cents, &qr, &stock) != nil {
+		if e = rows.Scan(&id, &n, &usd, &cents, &qr, &stock); e != nil {
+			logging.From(r.Context()).Error("products.failed", "error", e)
 			fail(w, 500, "读取失败")
 			return
 		}
 		out = append(out, map[string]any{"id": id, "name": n, "face_usd": usd, "price_cents": cents, "stock": stock, "payment_qr": qr})
 	}
-	if rows.Err() != nil {
+	if e = rows.Err(); e != nil {
+		logging.From(r.Context()).Error("products.failed", "error", e)
 		fail(w, 500, "读取失败")
 		return
 	}
@@ -143,7 +175,7 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	}
 	// Keep customer email, card contents and access tokens out of diagnostics.
 	logFailure := func(stage string, err error) {
-		log.Printf("create_order failed stage=%s product_id=%q quantity=%d error=%v", stage, v.ProductID, v.Quantity, err)
+		logging.From(r.Context()).Error("order.create_failed", "stage", stage, "product_id", v.ProductID, "quantity", v.Quantity, "error", err)
 	}
 	ctx := r.Context()
 	tx, e := a.db.BeginTx(ctx, nil)
@@ -200,9 +232,21 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "库存不足")
 		return
 	}
-	id, token := random()[:24], random()
+	var id string
+	token := random()
 	stage := "insert_order"
-	_, e = tx.ExecContext(ctx, `INSERT INTO orders(id,email,token_hash,product_id,quantity,amount_cents,payment_qr,expires_at) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE)`, id, v.Email, hash(token), v.ProductID, v.Quantity, price*int64(v.Quantity), qr)
+	// The primary key enforces uniqueness; retry a random-number collision.
+	for attempt := 0; attempt < 5; attempt++ {
+		id, e = newOrderID()
+		if e != nil {
+			break
+		}
+		_, e = tx.ExecContext(ctx, `INSERT INTO orders(id,email,token_hash,product_id,quantity,amount_cents,payment_qr,expires_at) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE)`, id, v.Email, hash(token), v.ProductID, v.Quantity, price*int64(v.Quantity), qr)
+		var duplicate *mysql.MySQLError
+		if !errors.As(e, &duplicate) || duplicate.Number != 1062 {
+			break
+		}
+	}
 	if e == nil {
 		stage = "reserve_inventory"
 		for _, cardID := range ids {
@@ -221,11 +265,15 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "创建失败")
 		return
 	}
+	logging.From(ctx).Info("order.created", "order_id", id, "product_id", v.ProductID, "amount_cents", price)
 	reply(w, 201, map[string]string{"id": id, "access_token": token})
 }
 func (a *app) authorized(r *http.Request) bool {
 	var h string
 	e := a.db.QueryRowContext(r.Context(), `SELECT token_hash FROM orders WHERE id=?`, r.PathValue("id")).Scan(&h)
+	if e != nil && !errors.Is(e, sql.ErrNoRows) {
+		logging.From(r.Context()).Error("order.authorize_failed", "order_id", r.PathValue("id"), "error", e)
+	}
 	return e == nil && hmac.Equal([]byte(h), []byte(hash(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))))
 }
 func (a *app) order(w http.ResponseWriter, r *http.Request) {
@@ -239,6 +287,7 @@ func (a *app) order(w http.ResponseWriter, r *http.Request) {
 	var expiry time.Time
 	e := a.db.QueryRowContext(r.Context(), `SELECT o.email,o.payment_status,o.delivery_status,o.amount_cents,o.quantity,o.expires_at,p.name,o.payment_qr FROM orders o JOIN products p ON p.id=o.product_id WHERE o.id=?`, r.PathValue("id")).Scan(&email, &payment, &delivery, &amount, &q, &expiry, &name, &qr)
 	if e != nil {
+		logging.From(r.Context()).Error("order.failed", "error", e)
 		fail(w, 500, "读取失败")
 		return
 	}
@@ -246,6 +295,7 @@ func (a *app) order(w http.ResponseWriter, r *http.Request) {
 	if delivery == "delivered" {
 		rows, e := a.db.QueryContext(r.Context(), `SELECT ciphertext FROM gift_cards WHERE order_id=? ORDER BY id`, r.PathValue("id"))
 		if e != nil {
+			logging.From(r.Context()).Error("order.failed", "error", e)
 			fail(w, 500, "读取失败")
 			return
 		}
@@ -255,6 +305,7 @@ func (a *app) order(w http.ResponseWriter, r *http.Request) {
 			rows.Scan(&c)
 			s, e := a.decrypt(c)
 			if e != nil {
+				logging.From(r.Context()).Error("order.failed", "error", e)
 				fail(w, 500, "卡密解密失败")
 				return
 			}
@@ -271,6 +322,7 @@ func (a *app) notice(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	tx, e := a.db.BeginTx(ctx, nil)
 	if e != nil {
+		logging.From(ctx).Error("payment_notice.failed", "order_id", r.PathValue("id"), "error", e)
 		fail(w, 500, "提交失败")
 		return
 	}
@@ -283,6 +335,7 @@ func (a *app) notice(w http.ResponseWriter, r *http.Request) {
 		e = tx.Commit()
 	}
 	if e != nil {
+		logging.From(ctx).Error("payment_notice.failed", "order_id", r.PathValue("id"), "error", e)
 		fail(w, 500, "提交失败")
 		return
 	}
@@ -290,6 +343,7 @@ func (a *app) notice(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "订单已提交或已过期，请刷新查看")
 		return
 	}
+	logging.From(ctx).Info("payment_notice.queued", "order_id", r.PathValue("id"))
 	reply(w, 200, map[string]bool{"ok": true})
 }
 
@@ -299,7 +353,15 @@ type review struct {
 	Actor   int64  `json:"actor"`
 }
 
-func (a *app) review(ctx context.Context, v review) error {
+func (a *app) review(ctx context.Context, v review) (err error) {
+	defer func() {
+		logger := logging.From(ctx).With("order_id", v.OrderID, "action", v.Action, "actor", v.Actor)
+		if err != nil {
+			logger.Error("order.review_failed", "error", err)
+		} else {
+			logger.Info("order.review_completed")
+		}
+	}()
 	if v.Action != "confirm" && v.Action != "reject" {
 		return errors.New("无效操作")
 	}
@@ -367,6 +429,7 @@ func (a *app) importCards(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	tx, e := a.db.BeginTx(ctx, nil)
 	if e != nil {
+		logging.From(r.Context()).Error("importCards.failed", "error", e)
 		fail(w, 500, "导入失败")
 		return
 	}
@@ -379,14 +442,17 @@ func (a *app) importCards(w http.ResponseWriter, r *http.Request) {
 		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO gift_cards(product_id,ciphertext,fingerprint) VALUES(?,?,?)`, v.ProductID, a.encrypt(code), hash(strings.ToUpper(code)))
 		if e != nil {
+			logging.From(ctx).Error("inventory.import_failed", "product_id", v.ProductID, "error", e)
 			fail(w, 409, "商品不存在或卡密重复，整批未导入")
 			return
 		}
 	}
-	if tx.Commit() != nil {
+	if e = tx.Commit(); e != nil {
+		logging.From(r.Context()).Error("importCards.failed", "error", e)
 		fail(w, 500, "导入失败")
 		return
 	}
+	logging.From(ctx).Info("inventory.imported", "product_id", v.ProductID, "count", len(v.Codes))
 	reply(w, 201, map[string]int{"imported": len(v.Codes)})
 }
 func (a *app) productAdmin(w http.ResponseWriter, r *http.Request) {
@@ -407,6 +473,7 @@ func (a *app) productAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	_, e := a.db.ExecContext(r.Context(), `INSERT INTO products(id,name,face_usd,price_cents,active,payment_qr) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE name=?,face_usd=?,price_cents=?,active=?,payment_qr=?`, v.ID, v.Name, v.Face, v.Price, v.Active, v.QR, v.Name, v.Face, v.Price, v.Active, v.QR)
 	if e != nil {
+		logging.From(r.Context()).Error("productAdmin.failed", "error", e)
 		fail(w, 500, "保存失败")
 		return
 	}
@@ -415,6 +482,7 @@ func (a *app) productAdmin(w http.ResponseWriter, r *http.Request) {
 func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
 	rows, e := a.db.QueryContext(r.Context(), `SELECT id,email,amount_cents,payment_status,delivery_status,created_at FROM orders ORDER BY created_at DESC LIMIT 200`)
 	if e != nil {
+		logging.From(r.Context()).Error("adminOrders.failed", "error", e)
 		fail(w, 500, "读取失败")
 		return
 	}
@@ -444,49 +512,52 @@ func (a *app) worker(ctx context.Context) {
 	}
 }
 func (a *app) sendJob(ctx context.Context) {
-	if a.bot == "" {
+	if a.bot == "" || a.chat == "" {
 		return
 	}
 	tx, e := a.db.BeginTx(ctx, nil)
 	if e != nil {
+		slog.Error("telegram_notify.failed", "stage", "begin_transaction", "error", e)
 		return
 	}
 	defer tx.Rollback()
 	var jid, amount int64
 	var id, email, name string
 	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email,o.amount_cents,p.name FROM jobs j JOIN orders o ON o.id=j.order_id JOIN products p ON p.id=o.product_id WHERE j.kind='telegram' AND NOT j.done AND j.next_at<=now() AND o.payment_status='review' ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email, &amount, &name)
+	if errors.Is(e, sql.ErrNoRows) {
+		return
+	}
 	if e != nil {
+		slog.Error("telegram_notify.failed", "stage", "read_job", "error", e)
 		return
 	}
 	payload := map[string]any{"chat_id": a.chat, "text": fmt.Sprintf("Apple 美区礼品卡 · 待核实收款\n订单号：%s\n商品：%s\n买家：%s\n应收：¥%.2f\n请核对微信实际到账及订单备注。", id, name, email, float64(amount)/100), "reply_markup": map[string]any{"inline_keyboard": [][]any{{map[string]string{"text": "确认收款", "callback_data": "gc:confirm:" + id}, map[string]string{"text": "未收到款", "callback_data": "gc:reject:" + id}}}}}
-	b, _ := json.Marshal(payload)
-	req, e := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+a.bot+"/sendMessage", strings.NewReader(string(b)))
-	if e != nil {
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	res, e := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-	ok := false
-	if e == nil {
-		var v struct {
-			OK bool `json:"ok"`
-		}
-		json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&v)
-		res.Body.Close()
-		ok = res.StatusCode == 200 && v.OK
+	err := a.telegramCall(ctx, "sendMessage", payload, nil)
+	ok := err == nil
+	if err != nil {
+		slog.Error("telegram_notify.failed", "stage", "send_message", "job_id", jid, "order_id", id, "retry_seconds", 60, "error", err)
 	}
 	_, e = tx.ExecContext(ctx, `UPDATE jobs SET done=?,attempts=attempts+1,next_at=now()+INTERVAL 60 SECOND WHERE id=?`, ok, jid)
-	if e == nil {
-		tx.Commit()
+	if e != nil {
+		slog.Error("telegram_notify.failed", "stage", "update_job", "job_id", jid, "order_id", id, "error", e)
+		return
+	}
+	if e = tx.Commit(); e != nil {
+		slog.Error("telegram_notify.failed", "stage", "commit", "job_id", jid, "order_id", id, "error", e)
+		return
+	}
+	if ok {
+		slog.Info("telegram_notify.sent", "job_id", jid, "order_id", id)
 	}
 }
 func main() {
+	logging.Setup()
 	migrate := flag.Bool("migrate", false, "create MySQL tables and exit")
 	healthcheck := flag.Bool("healthcheck", false, "probe the local HTTP health endpoint and exit")
 	flag.Parse()
 	if *healthcheck {
 		if e := probeHealth(listenAddr()); e != nil {
-			log.Fatal(e)
+			fatal("server.fatal", e)
 		}
 		return
 	}
@@ -495,32 +566,32 @@ func main() {
 	if *migrate {
 		db, e := database.Open(ctx)
 		if e != nil {
-			log.Fatal(e)
+			fatal("server.fatal", e)
 		}
 		defer db.Close()
 		if e = migrations.Apply(ctx, db); e != nil {
-			log.Fatal(e)
+			fatal("server.fatal", e)
 		}
-		log.Print("MySQL schema initialized")
+		slog.Info("database.migrated")
 		return
 	}
 	key, e := hex.DecodeString(env("CARD_ENCRYPTION_KEY"))
 	if e != nil || len(key) != 32 {
-		log.Fatal("CARD_ENCRYPTION_KEY must contain 64 hex characters")
+		fatal("server.config_invalid", errors.New("CARD_ENCRYPTION_KEY must contain 64 hex characters"))
 	}
 	block, _ := aes.NewCipher(key)
 	box, _ := cipher.NewGCM(block)
 	password, e := adminPassword()
 	if e != nil {
-		log.Fatal(e)
+		fatal("server.fatal", e)
 	}
 	db, e := database.Open(ctx)
 	if e != nil {
-		log.Fatal(e)
+		fatal("server.fatal", e)
 	}
 	defer db.Close()
 	if e = db.PingContext(ctx); e != nil {
-		log.Fatal(e)
+		fatal("server.fatal", e)
 	}
 	a := &app{db: db, box: box, admin: password, bot: env("TG_BOT_TOKEN"), chat: env("TG_CHAT_ID"), admins: map[int64]bool{}}
 	for _, s := range strings.Split(env("TG_ADMIN_IDS"), ",") {
@@ -542,30 +613,38 @@ func main() {
 	mux.HandleFunc("POST /api/admin/review", a.adminOnly(a.reviewHTTP))
 	mux.Handle("/", http.FileServer(http.Dir("../web")))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		if a.db.PingContext(r.Context()) != nil {
+		if err := a.db.PingContext(r.Context()); err != nil {
+			logging.From(r.Context()).Error("database.health_failed", "error", err)
 			fail(w, 503, "database unavailable")
 			return
 		}
 		reply(w, 200, map[string]bool{"ok": true})
 	})
+	if a.bot == "" || a.chat == "" {
+		slog.Warn("telegram_notify.disabled", "reason", "configure TG_BOT_TOKEN and TG_CHAT_ID")
+	}
 	go a.worker(ctx)
 	go a.telegramPoll(ctx)
 	limited := rateLimit(mux)
-	srv := &http.Server{Addr: listenAddr(), Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := &http.Server{Addr: listenAddr(), Handler: requestLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cache-Control", "no-store")
 		limited.ServeHTTP(w, r)
-	}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
+	})), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		srv.Shutdown(c)
+		if err := srv.Shutdown(c); err != nil {
+			slog.Error("server.shutdown_failed", "error", err)
+		} else {
+			slog.Info("server.stopped")
+		}
 	}()
-	log.Printf("listening on %s", srv.Addr)
+	slog.Info("server.started", "address", srv.Addr, "telegram_configured", a.bot != "" && a.chat != "", "mail_configured", mailConfigured())
 	if e = srv.ListenAndServe(); e != nil && e != http.ErrServerClosed {
-		log.Fatal(e)
+		fatal("server.fatal", e)
 	}
 }
 

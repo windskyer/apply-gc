@@ -117,3 +117,11 @@ Docker 构建会自动完成前端编译，日常继续使用 `make deploy`。
 商品售价在新后台以人民币元输入，提交时自动转为 API 所需的分。
 
 管理员密码：在 `.env` 添加 `ADMIN_PASSWORD=你的密码`（至少 8 个字符），执行 `docker compose up -d --force-recreate apply-gc` 生效。旧的 `ADMIN_TOKEN` 仅在未设置 `ADMIN_PASSWORD` 时兼容使用；设置密码后旧 Token 不再有效。
+
+Go 后端使用 `log/slog` 统一输出结构化日志，默认 `LOG_FORMAT=text`、`LOG_LEVEL=info`；需要结构化采集时可改为 `json`，排查时可设 `debug`。日志输出到标准错误，由 Docker 收集和轮转。请求日志包含 `request_id`、路由、状态码、耗时和响应字节数，响应头 `X-Request-ID` 可用于关联业务日志；健康检查成功日志仅在 debug 级别输出。订单创建、付款通知入队、Telegram 发送及重试、人工审核、邮件发卡和过期库存释放均有关键日志。不记录请求/响应正文、Authorization、查询参数、验证码或卡密；已配置的密钥、邮箱及数据库重复键值会脱敏。
+
+```bash
+docker compose logs --since=10m apply-gc
+# 按订单号追踪通知和审核
+docker compose logs --since=10m apply-gc | rg 'ABC123'
+```
