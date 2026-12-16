@@ -61,3 +61,38 @@ func TestResendOrderMailRequiresConfiguration(t *testing.T) {
 		t.Fatalf("status=%d", w.Code)
 	}
 }
+
+func TestResendDetailedErrors(t *testing.T) {
+	t.Setenv("RESEND_API_KEY", "private-api-key")
+	t.Setenv("RESEND_FROM_EMAIL", "sender@example.com")
+	old := mailClient
+	t.Cleanup(func() { mailClient = old })
+	for _, tc := range []struct {
+		name, body string
+		status     int
+		want       string
+	}{
+		{"authentication", `{"name":"validation_error","message":"API key is invalid"}`, 401, "API key is invalid"},
+		{"sender", `{"name":"validation_error","message":"sender domain is not verified"}`, 403, "sender domain is not verified"},
+		{"sensitive", `{"name":"validation_error","message":"private-api-key buyer@example.com SECRET-CARD","payload":"SHOULD-NOT-LOG"}`, 401, "[REDACTED]"},
+		{"html", `<html>private-api-key SECRET-CARD</html>`, 502, "invalid_json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mailClient = &http.Client{Transport: mailTransport(func(r *http.Request) (*http.Response, error) {
+				headers := make(http.Header)
+				headers.Set("X-Request-ID", "provider-123")
+				headers.Set("Retry-After", "60")
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body)), Header: headers}, nil
+			})}
+			err := sendMail(context.Background(), "buyer@example.com", "Gift delivery", "SECRET-CARD")
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "provider-123") {
+				t.Fatalf("missing diagnostics: %v", err)
+			}
+			for _, secret := range []string{"private-api-key", "buyer@example.com", "SECRET-CARD", "SHOULD-NOT-LOG"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Fatalf("leaked %s", secret)
+				}
+			}
+		})
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/big"
 	"net/http"
@@ -53,7 +54,48 @@ func sendMail(ctx context.Context, to, subject, body string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("Resend send failed: HTTP %d", resp.StatusCode)
+		var provider struct {
+			Name    string `json:"name"`
+			Message string `json:"message"`
+		}
+		decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&provider)
+		// Only approved error fields are retained; never log the raw response or payload.
+		clean := func(value string) string {
+			for _, secret := range append([]string{env("RESEND_API_KEY"), to, from, subject, body}, strings.Split(body, "\n")...) {
+				if secret != "" {
+					value = strings.ReplaceAll(value, secret, "[REDACTED]")
+				}
+			}
+			value = logging.SafeText(value)
+			if len(value) > 1024 {
+				value = value[:1024] + "…"
+			}
+			return value
+		}
+		detail := fmt.Sprintf("Resend send failed: HTTP %d", resp.StatusCode)
+		if decodeErr != nil {
+			detail += " response=invalid_json"
+		} else {
+			detail += fmt.Sprintf(" type=%q message=%q", clean(provider.Name), clean(provider.Message))
+		}
+		if id := resp.Header.Get("x-request-id"); id != "" {
+			detail += fmt.Sprintf(" provider_request_id=%q", clean(id))
+		}
+		if id := resp.Header.Get("cf-ray"); id != "" {
+			detail += fmt.Sprintf(" cf_ray=%q", clean(id))
+		}
+		switch resp.StatusCode {
+		case 401:
+			detail += " hint=check_RESEND_API_KEY_and_recreate_container"
+		case 403:
+			detail += " hint=check_key_permissions_and_verified_sender_domain"
+		case 429:
+			detail += " hint=rate_limited"
+		}
+		if retry := resp.Header.Get("Retry-After"); retry != "" {
+			detail += fmt.Sprintf(" retry_after=%q", clean(retry))
+		}
+		return errors.New(detail)
 	}
 	return nil
 }
@@ -214,8 +256,9 @@ func (a *app) sendMailJob(ctx context.Context) {
 	}
 	defer tx.Rollback()
 	var jid int64
+	var attempts int
 	var id, email string
-	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email FROM jobs j JOIN orders o ON o.id=j.order_id WHERE j.kind='mail' AND o.payment_status='confirmed' AND o.delivery_status='delivered' AND NOT j.done AND j.next_at<=now() ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email)
+	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email,j.attempts FROM jobs j JOIN orders o ON o.id=j.order_id WHERE j.kind='mail' AND o.payment_status='confirmed' AND o.delivery_status='delivered' AND NOT j.done AND j.next_at<=now() ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email, &attempts)
 	if errors.Is(e, sql.ErrNoRows) {
 		return
 	}
@@ -256,7 +299,7 @@ func (a *app) sendMailJob(ctx context.Context) {
 	}
 	e = sendMail(ctx, email, "您的 Apple 礼品卡已发货 · 订单 "+id, "订单 "+id+" 已确认收款。\n礼品卡兑换码：\n"+strings.Join(codes, "\n")+"\n请妥善保管，请勿转发此邮件。")
 	if e != nil {
-		slog.Error("mail_job.failed", "stage", "send_mail", "job_id", jid, "order_id", id, "retry_seconds", 300, "error", e)
+		slog.Error("mail_job.failed", "stage", "send_mail", "job_id", jid, "order_id", id, "attempt", attempts+1, "retry_seconds", 300, "error", e)
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE jobs SET done=?,attempts=attempts+1,next_at=now()+INTERVAL 5 MINUTE WHERE id=?`, e == nil, jid)
 	if err != nil {

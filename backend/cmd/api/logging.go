@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"runtime/debug"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -68,6 +69,10 @@ func requestLogging(next http.Handler) http.Handler {
 			if route == "" {
 				route = "unmatched"
 			}
+			// Substitute only known order-ID route parameters; never log query strings.
+			if id := r.PathValue("id"); route != "unmatched" && id != "" && logOrderID(id) {
+				route = strings.ReplaceAll(route, "{id}", id)
+			}
 			logger.Log(r.Context(), level, "http.request", "method", r.Method, "route", route, "status", recorder.status, "duration_ms", time.Since(start).Milliseconds(), "bytes", recorder.bytes)
 		}()
 		next.ServeHTTP(recorder, r)
@@ -75,3 +80,16 @@ func requestLogging(next http.Handler) http.Handler {
 }
 
 func fatal(event string, err error) { slog.Error(event, "error", err); os.Exit(1) }
+
+// Restrict dynamic path logging to a short alphanumeric identifier.
+func logOrderID(id string) bool {
+	if len(id) == 0 || len(id) > 24 {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') {
+			return false
+		}
+	}
+	return true
+}

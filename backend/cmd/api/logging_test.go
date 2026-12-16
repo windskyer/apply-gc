@@ -34,6 +34,9 @@ func TestRequestLogs(t *testing.T) {
 			t.Fatalf("leaked %s", value)
 		}
 	}
+	if !strings.Contains(out.String(), "/api/orders/ABC123") {
+		t.Fatal("actual order ID missing from route log")
+	}
 	if strings.Count(out.String(), w.Header().Get("X-Request-ID")) != 2 || !strings.Contains(out.String(), `"status":409`) {
 		t.Fatal(out.String())
 	}

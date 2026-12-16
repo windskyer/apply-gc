@@ -57,3 +57,6 @@ func From(ctx context.Context) *slog.Logger {
 	}
 	return slog.Default()
 }
+
+// SafeText sanitizes diagnostics before they are returned as errors or logged.
+func SafeText(value string) string { return sanitize(value) }
