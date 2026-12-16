@@ -127,9 +127,14 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "邮箱无效或购买数量不是 1 张")
 		return
 	}
+	// Keep customer email, card contents and access tokens out of diagnostics.
+	logFailure := func(stage string, err error) {
+		log.Printf("create_order failed stage=%s product_id=%q quantity=%d error=%v", stage, v.ProductID, v.Quantity, err)
+	}
 	ctx := r.Context()
 	tx, e := a.db.BeginTx(ctx, nil)
 	if e != nil {
+		logFailure("begin_transaction", e)
 		fail(w, 500, "创建失败")
 		return
 	}
@@ -137,24 +142,33 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	var price int64
 	var qr string
 	e = tx.QueryRowContext(ctx, `SELECT price_cents,payment_qr FROM products WHERE id=? AND active FOR SHARE`, v.ProductID).Scan(&price, &qr)
-	if e != nil {
+	if errors.Is(e, sql.ErrNoRows) {
+		logFailure("product_unavailable", e)
 		fail(w, 400, "商品不可购买")
 		return
 	}
+	if e != nil {
+		logFailure("read_product", e)
+		fail(w, 500, "商品读取失败，请稍后重试")
+		return
+	}
 	if qr == "" {
+		logFailure("payment_qr_missing", errors.New("payment QR is not configured"))
 		fail(w, 409, "商品尚未配置收款码，请联系商家")
 		return
 	}
 	rows, e := tx.QueryContext(ctx, `SELECT id FROM gift_cards WHERE product_id=? AND order_id IS NULL ORDER BY id LIMIT ? FOR UPDATE SKIP LOCKED`, v.ProductID, v.Quantity)
 	if e != nil {
+		logFailure("read_inventory", e)
 		fail(w, 500, "库存读取失败")
 		return
 	}
 	ids := []int64{}
 	for rows.Next() {
 		var id int64
-		if rows.Scan(&id) != nil {
+		if e = rows.Scan(&id); e != nil {
 			rows.Close()
+			logFailure("read_inventory", e)
 			fail(w, 500, "库存读取失败")
 			return
 		}
@@ -163,16 +177,20 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
+		logFailure("read_inventory", e)
 		fail(w, 500, "库存读取失败")
 		return
 	}
 	if len(ids) != v.Quantity {
+		logFailure("insufficient_stock", fmt.Errorf("available=%d requested=%d", len(ids), v.Quantity))
 		fail(w, 409, "库存不足")
 		return
 	}
 	id, token := random()[:24], random()
+	stage := "insert_order"
 	_, e = tx.ExecContext(ctx, `INSERT INTO orders(id,email,token_hash,product_id,quantity,amount_cents,payment_qr,expires_at) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE)`, id, v.Email, hash(token), v.ProductID, v.Quantity, price*int64(v.Quantity), qr)
 	if e == nil {
+		stage = "reserve_inventory"
 		for _, cardID := range ids {
 			if _, e = tx.ExecContext(ctx, `UPDATE gift_cards SET order_id=?,reserved_until=UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE WHERE id=?`, id, cardID); e != nil {
 				break
@@ -181,9 +199,11 @@ func (a *app) create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if e == nil {
+		stage = "commit"
 		e = tx.Commit()
 	}
 	if e != nil {
+		logFailure(stage, e)
 		fail(w, 500, "创建失败")
 		return
 	}
