@@ -143,18 +143,20 @@ function Store() {
   const compact = delivered || order?.payment_status === 'review';
   const refreshButton = <button className="button secondary" disabled={!!busy} onClick={() => current && void run('refresh', () => refresh(current))}><RefreshCw size={15}/>刷新状态</button>;
   const lookupNote = <p className="field-note">关闭窗口后，可使用购买邮箱接收验证码，再次查询订单。</p>;
-  return <><header className="store-header"><Brand/><nav><a href="#shop">选购礼品卡</a><a href="#lookup">查询订单</a><a className="nav-pill" href="#guide">购买指南 <ArrowRight size={15}/></a></nav></header>
+  return <><header className="store-header"><Brand/><nav>
+      {reservable.length > 0 && <a href="#reserve" className="mobile-reserve"><Bell size={14}/>免费预约</a>}
+      <a href="#shop">选购<span className="nav-product">礼品卡</span></a><a href="#lookup">查询订单</a><a className="nav-pill" href="#guide">购买指南 <ArrowRight size={15}/></a></nav></header>
     <main className="store-main"><section className="hero"><div className="hero-copy">{reservationsEnabled ? <>
       <div className="eyebrow"><span/> APPLE GIFT CARD · US</div>
-      <h1 className="reserve-headline">Apple 美区礼品卡<br/><span className="serif-word">缺货也能预约。</span></h1>
-      <p>免费登记面额和数量，无需预付。<br/>补货进度和到货消息，直接发到你的邮箱。</p>
-      {reservable.length > 0 ? <div className="reserve-picker">
-        <div className="reserve-label"><Bell size={16}/>选择面额，免费预约</div>
+      <h1 className="reserve-headline">Apple 美区礼品卡<br/><span className="serif-word">缺货可免费预约</span></h1>
+      <p>选好面额，留下邮箱，无需预付。<br/>补货进度和到货通知会发到你的邮箱。</p>
+      {reservable.length > 0 ? <div id="reserve" className="reserve-picker" role="region" aria-label="预约补货" tabIndex={-1}>
+        <div className="reserve-label"><Bell size={16}/>选择预约面额</div>
         <div className="reserve-options">{reservable.map(p =>
           <button key={p.id} className="button primary" aria-haspopup="dialog" aria-label={`预约补货 ${p.name}`} onClick={() => selectProduct(p.id)}>
             ${p.face_usd} <ArrowRight size={15}/>
           </button>)}</div>
-        <a className="text-button" href="#shop">查看全部面额 <ArrowRight size={14}/></a>
+        <a className="text-button" href="#shop">查看全部礼品卡 <ArrowRight size={14}/></a>
       </div> : <a className="button dark" href="#shop">当前均有现货，去选购 <ArrowRight size={18}/></a>}
     </> : <><div className="eyebrow"><span/> A LITTLE GIFT. MORE POSSIBILITIES.</div><h1>给数字生活，<br/>添一点<span className="serif-word">可能。</span></h1><p>一张 Apple 美区礼品卡，<br/>连接你喜欢的应用、音乐与更多精彩。</p><a className="button dark" href="#shop">挑选你的礼品卡 <ArrowRight size={18}/></a></>}<div className="hero-note"><ShieldCheck size={16}/> 兑换码交付 <i/> 微信付款 <i/> 人工核实</div></div><div className="card-scene" aria-label="Apple 美区礼品卡示意"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="floating-tag">{reservable.length ? <><Bell size={16}/> 到货邮件提醒</> : <><Sparkles size={16}/> 为喜欢的事物充值</>}</div><div className="gift-card"><div className="card-top"><span>Apple Gift Card</span></div><div className="card-art"><AppleMark size={96}/><span>更多灵感，<br/>即刻开启。</span></div><div className="card-bottom"><span>UNITED STATES</span><span>US · USD</span></div></div><div className="scene-caption"><span className="tiny-dot"/> 美区专用 · 数字兑换码</div></div></section>
     <section className="trust-strip"><div><ShieldCheck/><span><b>安全交付</b><small>核实到账后交付兑换码</small></span></div><div><CreditCard/><span><b>微信支付</b><small>按订单金额扫码付款</small></span></div><div><Mail/><span><b>邮箱查单</b><small>验证码验证，随时查看</small></span></div><div><PackageCheck/><span><b>订单可追踪</b><small>付款与发卡状态清晰可见</small></span></div></section>
