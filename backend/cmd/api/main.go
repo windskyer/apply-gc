@@ -327,7 +327,7 @@ func (a *app) notice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	tag, e := tx.ExecContext(ctx, `UPDATE orders SET payment_status='review' WHERE id=? AND payment_status='pending' AND expires_at>now()`, r.PathValue("id"))
+	tag, e := tx.ExecContext(ctx, `UPDATE orders SET payment_status='review' WHERE id=? AND payment_status='pending' AND expires_at>UTC_TIMESTAMP(6)`, r.PathValue("id"))
 	if e == nil && affected(tag) > 0 {
 		_, e = tx.ExecContext(ctx, `INSERT INTO jobs(order_id,kind) VALUES(?,'telegram') ON DUPLICATE KEY UPDATE order_id=order_id`, r.PathValue("id"))
 	}
@@ -370,8 +370,9 @@ func (a *app) review(ctx context.Context, v review) (err error) {
 		return e
 	}
 	defer tx.Rollback()
-	var status string
-	e = tx.QueryRowContext(ctx, `SELECT payment_status FROM orders WHERE id=? FOR UPDATE`, v.OrderID).Scan(&status)
+	var status, product string
+	var quantity int
+	e = tx.QueryRowContext(ctx, `SELECT payment_status,product_id,quantity FROM orders WHERE id=? FOR UPDATE`, v.OrderID).Scan(&status, &product, &quantity)
 	if e != nil {
 		return e
 	}
@@ -385,6 +386,20 @@ func (a *app) review(ctx context.Context, v review) (err error) {
 		return errors.New("订单未处于待核实状态")
 	}
 	if v.Action == "confirm" {
+		// A late confirmation may need fresh inventory after the hold expired.
+		var held int
+		if e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM gift_cards WHERE order_id=? AND product_id=?`, v.OrderID, product).Scan(&held); e != nil {
+			return e
+		}
+		if held < quantity {
+			result, err := tx.ExecContext(ctx, `UPDATE gift_cards SET order_id=?,reserved_until=NULL WHERE product_id=? AND order_id IS NULL ORDER BY id LIMIT ?`, v.OrderID, product, quantity-held)
+			if err != nil {
+				return err
+			}
+			if affected(result) != int64(quantity-held) {
+				return errors.New("库存预留已到期，当前库存不足，请补货后重新确认")
+			}
+		}
 		_, e = tx.ExecContext(ctx, `UPDATE orders SET payment_status='confirmed',delivery_status='delivered',reviewed_by=? WHERE id=?`, v.Actor, v.OrderID)
 	} else {
 		_, e = tx.ExecContext(ctx, `UPDATE orders SET payment_status='rejected',reviewed_by=? WHERE id=?`, v.Actor, v.OrderID)

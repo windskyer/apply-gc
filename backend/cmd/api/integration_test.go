@@ -306,6 +306,37 @@ func TestPurchaseTransaction(t *testing.T) {
 	if deleted.Code != 409 {
 		t.Fatalf("pending delete status=%d", deleted.Code)
 	}
+	r = httptest.NewRequest("POST", "/", nil)
+	r.SetPathValue("id", pending["id"])
+	r.Header.Set("Authorization", "Bearer "+pending["access_token"])
+	w = httptest.NewRecorder()
+	a.notice(w, r)
+	if w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	if _, e = db.ExecContext(ctx, `UPDATE orders SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 25 HOUR WHERE id=?`, pending["id"]); e != nil {
+		t.Fatal(e)
+	}
+	a.expireOrders(ctx)
+	w = create()
+	if w.Code != 201 {
+		t.Fatalf("stale review did not release inventory: %s", w.Body.String())
+	}
+	late := review{OrderID: pending["id"], Action: "confirm", Actor: 1}
+	if e = a.review(ctx, late); e == nil {
+		t.Fatal("confirmed without inventory")
+	}
+	var replacement map[string]string
+	if e = json.Unmarshal(w.Body.Bytes(), &replacement); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = db.ExecContext(ctx, `UPDATE orders SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE WHERE id=?`, replacement["id"]); e != nil {
+		t.Fatal(e)
+	}
+	a.expireOrders(ctx)
+	if e = a.review(ctx, late); e != nil {
+		t.Fatal(e)
+	}
 	// Wrong verification codes consume an attempt, and the real code cannot bypass the limit.
 	email := "test@example.com"
 	if _, e = db.ExecContext(ctx, `INSERT INTO email_codes(email,code_hash,expires_at) VALUES(?,?,UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE)`, email, hash(email+":123456")); e != nil {

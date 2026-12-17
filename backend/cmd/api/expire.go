@@ -43,6 +43,14 @@ func (a *app) expireOrders(ctx context.Context) {
 			return
 		}
 	}
+	// Keep the payment claim open for manual review, but release stale holds.
+	if _, e = tx.ExecContext(ctx, `UPDATE orders o JOIN gift_cards c ON c.order_id=o.id
+		SET c.order_id=NULL,c.reserved_until=NULL
+		WHERE o.payment_status='review' AND o.delivery_status='pending'
+		AND o.expires_at<=UTC_TIMESTAMP(6)-INTERVAL 24 HOUR`); e != nil {
+		slog.Error("orders.expire_failed", "stage", "review_holds", "error", e)
+		return
+	}
 	if e = tx.Commit(); e != nil {
 		slog.Error("orders.expire_failed", "stage", "commit", "error", e)
 		return

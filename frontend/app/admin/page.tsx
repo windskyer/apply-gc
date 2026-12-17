@@ -11,6 +11,11 @@ export default function Admin() {
  const [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [inventoryProduct, setInventoryProduct] = useState(''), [codes, setCodes] = useState('');
  const [deleteTarget, setDeleteTarget] = useState<AdminOrder | null>(null);
  const [review, setReview] = useState<{id: string; action: string} | null>(null);
+ useEffect(() => {
+  if (!notice) return;
+  const timeout = window.setTimeout(() => setNotice(''), 3000);
+  return () => window.clearTimeout(timeout);
+ }, [notice]);
  async function load(key: string) { const [rows, ps] = await Promise.all([api<AdminOrder[]>('/api/admin/orders', undefined, key), api<AdminProduct[]>('/api/admin/products', undefined, key)]); setOrders(rows); setProducts(ps); }
  async function run(action: () => Promise<void>) { setBusy(true); setNotice(''); try { await action(); } catch (e) { setNotice(message(e)); } finally { setBusy(false); } }
  useEffect(() => { function escape(e: KeyboardEvent) { if(e.key === 'Escape' && !busy) { setReview(null); setDeleteTarget(null); } } window.addEventListener('keydown', escape); return () => window.removeEventListener('keydown', escape); }, [busy]);
