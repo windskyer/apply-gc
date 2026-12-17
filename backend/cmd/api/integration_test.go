@@ -200,6 +200,19 @@ func TestPurchaseTransaction(t *testing.T) {
 	if sent != 1 {
 		t.Fatalf("notification sent %d times", sent)
 	}
+	for i, shift := range []int{6, 10} {
+		if _, err := db.ExecContext(ctx, `UPDATE orders SET review_started_at=TIMESTAMPADD(MINUTE,?,review_started_at) WHERE id=?`, -shift, order["id"]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE jobs SET next_at=TIMESTAMPADD(MINUTE,?,next_at) WHERE order_id=?`, -shift, order["id"]); err != nil {
+			t.Fatal(err)
+		}
+		a.sendJob(ctx)
+		a.sendJob(ctx)
+		if sent != i+2 {
+			t.Fatalf("reminder %d: total messages=%d", i+1, sent)
+		}
+	}
 	var callback telegramCallback
 	callback.ID = "test-callback"
 	callback.From.ID = 42

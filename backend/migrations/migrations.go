@@ -37,5 +37,9 @@ func Apply(ctx context.Context, db *sql.DB) error {
 	if err != nil && !(errors.As(err, &mysqlErr) && mysqlErr.Number == 1060) {
 		return fmt.Errorf("order archive migration: %w", err)
 	}
+	_, err = db.ExecContext(ctx, "ALTER TABLE orders ADD COLUMN review_started_at DATETIME(6) NULL")
+	if err != nil && !(errors.As(err, &mysqlErr) && mysqlErr.Number == 1060) {
+		return fmt.Errorf("review start migration: %w", err)
+	}
 	return nil
 }

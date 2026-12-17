@@ -1,7 +1,7 @@
 export type Product = { id: string; name: string; face_usd: number; price_cents: number; stock: number; payment_qr: string };
 export type AdminProduct = Product & { active: boolean; reserved: number; delivered: number; total: number };
 export type Access = { id: string; access_token: string };
-export type Order = { id: string; email: string; product: string; quantity: number; amount_cents: number; payment_status: string; delivery_status: string; expires_at: string; cards: string[]; payment_qr: string };
+export type Order = { id: string; email: string; product: string; quantity: number; amount_cents: number; payment_status: string; delivery_status: string; expires_at: string; review_started_at: string | null; mail_enabled: boolean; cards: string[]; payment_qr: string };
 export type AdminOrder = Pick<Order, 'id' | 'email' | 'amount_cents' | 'payment_status' | 'delivery_status'> & { created_at: string; release_at: string | null; mail_status: string; archived: boolean };
 export class AdminSessionExpired extends Error {}
 export async function api<T>(path: string, body?: unknown, token?: string, signal?: AbortSignal): Promise<T> {

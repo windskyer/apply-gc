@@ -36,6 +36,11 @@ export default function Home() {
   return admin ? <Admin/> : <Store/>;
 }
 
+function duration(seconds: number) {
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .slice(seconds >= 3600 ? 0 : 1).map(n => String(n).padStart(2, '0')).join(':');
+}
+
 function Store() {
   const [products, setProducts] = useState<Product[]>([]), [loading, setLoading] = useState(true), [productError, setProductError] = useState('');
   const [selected, setSelected] = useState(''), [email, setEmail] = useState(''), [agreed, setAgreed] = useState(false);
@@ -51,6 +56,7 @@ function Store() {
     ? Date.parse(order.expires_at) + (order.payment_status === 'review' ? 86400000 : 0) : 0;
   const remaining = Math.max(0, Math.ceil((deadline - now) / 1000));
   const counting = remaining > 0;
+  const ticking = counting || !!(order?.payment_status === 'review' && order.review_started_at);
   const urgency = !counting || remaining > 300 ? '' : remaining > 60 ? 'soon' : 'urgent';
   const [showWarning, setShowWarning] = useState(false);
   useEffect(() => {
@@ -60,13 +66,14 @@ function Store() {
     return () => window.clearTimeout(timer);
   }, [urgency, deadline, order?.id]);
   useEffect(() => {
-    if (!counting) return;
+    if (!ticking) return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [deadline, counting]);
-  const countdown = [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60]
-    .slice(remaining >= 3600 ? 0 : 1).map(n => String(n).padStart(2, '0')).join(':');
+  }, [deadline, ticking]);
+  const countdown = duration(remaining);
+  const waited = order?.payment_status === 'review' && order.review_started_at
+    ? Math.max(0, Math.floor((now - Date.parse(order.review_started_at)) / 1000)) : null;
   const active = products.find(p => p.id === selected);
   const loadProducts = useCallback(async () => { setLoading(true); setProductError(''); try { setProducts(await api<Product[]>('/api/products')); } catch (e) { setProductError(message(e)); } finally { setLoading(false); } }, []);
   useEffect(() => { if (location.hash !== '#admin') void loadProducts(); }, [loadProducts]);
@@ -140,7 +147,15 @@ function Store() {
   order.payment_status === 'pending' ? (counting ? '待付款' : '已过期') :
   order.payment_status === 'review' ? '付款待核实' :
   order.delivery_status === 'pending' ? status(order.payment_status) : deliveryStatus(order.delivery_status)
-}{counting && <span style={{fontVariantNumeric: 'tabular-nums'}}>　{order.payment_status === 'pending' ? '付款剩余' : '库存保留剩余'} {countdown}</span>}</span><dl className="order-details"><dt>订单号</dt><dd>{order.id}</dd><dt>商品</dt><dd>{order.product} × {order.quantity}</dd><dt>接收邮箱</dt><dd>{order.email}</dd><dt>应付金额</dt><dd><strong>¥ {money(order.amount_cents)}</strong></dd><dt>付款截止</dt><dd>{date(order.expires_at)}（北京时间）</dd></dl><button className="button secondary" disabled={!!busy} onClick={() => current && void run('refresh', () => refresh(current))}><RefreshCw size={15}/>刷新状态</button><p className="field-note">关闭窗口后，可使用购买邮箱接收验证码，再次查询订单。</p></div><div className="payment-box">{order.payment_status === 'pending' && counting ? <><h3>微信扫码付款</h3>{!qrFailed && /^\/qr\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(order.payment_qr) ? <img className="payment-qr" onError={() => setQrFailed(true)} src={order.payment_qr} alt="此订单的微信收款码"/> : <p>收款码暂不可用，请联系商家。</p>}<p>付款金额 ¥ {money(order.amount_cents)}<br/>付款时请备注以下订单号，核实后发卡。</p><div className="payment-order-number"><span>订单号 / 付款备注</span><code>{order.id}</code><button type="button" className="button secondary" disabled={!!busy} onClick={() => void run('copy-order', async () => { await navigator.clipboard.writeText(order.id); setNotice('订单号已复制，可粘贴到付款备注'); })}>{busy === 'copy-order' ? '正在复制…' : '复制订单号'}</button></div><button className="button primary" disabled={!!busy} onClick={() => current && void run('paid', async () => { await api(`/api/orders/${encodeURIComponent(current.id)}/paid-notice`, {}, current.access_token); await refresh(current); })}>{busy === 'paid' ? '正在提交…' : '我已付款，通知商家'}</button></> : order.cards?.length ? <><PackageCheck size={30}/><h3>兑换码已交付</h3>{order.cards.map((card, i) => <div className="code-row" key={i}><code>{card}</code><button className="text-button" onClick={() => void run('copy', async () => { await navigator.clipboard.writeText(card); setNotice('兑换码已复制'); })}>复制</button></div>)}</> : <><PackageCheck size={32}/><h3>{order.payment_status === 'review' ? '付款正在核实中' : status(order.payment_status === 'pending' ? 'expired' : order.payment_status)}</h3><p>{order.payment_status === 'review' ? (counting ? '商家核实到账后发卡。库存保留到期后仍可核实，请勿重复付款。' : '库存保留期已结束，付款仍在核实中。请联系商家，请勿重复付款。') : '如有疑问，请联系商家核对订单。'}</p></>}</div></div></> : <><div className="checkout-heading"><div><div className="eyebrow">YOUR ORDER</div><h2 id="order-title">你的订单</h2>{found && <button type="button" className="text-button" disabled={busy === 'paid'} onClick={closeOrder}><ArrowLeft size={15}/>返回订单列表</button>}</div><button type="button" autoFocus className="checkout-close" aria-label="关闭订单详情" disabled={busy === 'paid'} onClick={closeOrder}><X size={20}/></button></div><div className="order-loading" role="status">{notice ? <><p>暂时无法加载订单</p><button className="button secondary" disabled={!!busy} onClick={() => void run('refresh', () => refresh(current))}><RefreshCw size={15}/>重新加载</button></> : <><RefreshCw className="spin" size={24}/><p>正在加载订单…</p></>}</div></>}</section></dialog>}
+}{counting && order.payment_status === 'pending' && <span style={{fontVariantNumeric: 'tabular-nums'}}>　付款剩余 {countdown}</span>}</span><dl className="order-details"><dt>订单号</dt><dd>{order.id}</dd><dt>商品</dt><dd>{order.product} × {order.quantity}</dd><dt>接收邮箱</dt><dd>{order.email}</dd><dt>应付金额</dt><dd><strong>¥ {money(order.amount_cents)}</strong></dd> {order.payment_status === 'review' ? <><dt>库存预留</dt><dd>{counting ? `剩余 ${countdown}` : '预留期已结束'}</dd></> : <><dt>付款截止</dt><dd>{date(order.expires_at)}（北京时间）</dd></>}</dl><button className="button secondary" disabled={!!busy} onClick={() => current && void run('refresh', () => refresh(current))}><RefreshCw size={15}/>刷新状态</button><p className="field-note">关闭窗口后，可使用购买邮箱接收验证码，再次查询订单。</p></div><div className="payment-box">{order.payment_status === 'pending' && counting ? <><h3>微信扫码付款</h3>{!qrFailed && /^\/qr\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(order.payment_qr) ? <img className="payment-qr" onError={() => setQrFailed(true)} src={order.payment_qr} alt="此订单的微信收款码"/> : <p>收款码暂不可用，请联系商家。</p>}<p>付款金额 ¥ {money(order.amount_cents)}<br/>付款时请备注以下订单号，核实后发卡。</p><div className="payment-order-number"><span>订单号 / 付款备注</span><code>{order.id}</code><button type="button" className="button secondary" disabled={!!busy} onClick={() => void run('copy-order', async () => { await navigator.clipboard.writeText(order.id); setNotice('订单号已复制，可粘贴到付款备注'); })}>{busy === 'copy-order' ? '正在复制…' : '复制订单号'}</button></div><button className="button primary" disabled={!!busy} onClick={() => current && void run('paid', async () => { await api(`/api/orders/${encodeURIComponent(current.id)}/paid-notice`, {}, current.access_token); await refresh(current); })}>{busy === 'paid' ? '正在提交…' : '我已付款，通知商家'}</button></> : order.cards?.length ? <><PackageCheck size={30}/><h3>兑换码已交付</h3>{order.cards.map((card, i) => <div className="code-row" key={i}><code>{card}</code><button className="text-button" onClick={() => void run('copy', async () => { await navigator.clipboard.writeText(card); setNotice('兑换码已复制'); })}>复制</button></div>)}</> : order.payment_status === 'review' ? <div className="review-wait">
+  <h3>付款核实中</h3>
+  {waited !== null && <div className="elapsed">已等待 <strong>{duration(waited)}</strong></div>}
+  {!counting || (waited !== null && waited >= 900)
+    ? <p role="status">核实时间已超过预期，请提供订单号联系商家协助处理。</p>
+    : <><p>预计提交付款通知后 5～15 分钟内完成核实并发卡。</p>
+      {waited !== null && waited >= 300 && <p role="status">核实时间较长，请耐心等待。</p>}</>}
+  <p>确认到账后可在此查看兑换码。{order.mail_enabled && '兑换码也会发送至接收邮箱。'}请勿重复付款。</p>
+</div> : <><PackageCheck size={32}/><h3>{status(order.payment_status === 'pending' ? 'expired' : order.payment_status)}</h3><p>如有疑问，请联系商家核对订单。</p></>}</div></div></> : <><div className="checkout-heading"><div><div className="eyebrow">YOUR ORDER</div><h2 id="order-title">你的订单</h2>{found && <button type="button" className="text-button" disabled={busy === 'paid'} onClick={closeOrder}><ArrowLeft size={15}/>返回订单列表</button>}</div><button type="button" autoFocus className="checkout-close" aria-label="关闭订单详情" disabled={busy === 'paid'} onClick={closeOrder}><X size={20}/></button></div><div className="order-loading" role="status">{notice ? <><p>暂时无法加载订单</p><button className="button secondary" disabled={!!busy} onClick={() => void run('refresh', () => refresh(current))}><RefreshCw size={15}/>重新加载</button></> : <><RefreshCw className="spin" size={24}/><p>正在加载订单…</p></>}</div></>}</section></dialog>}
     <section id="guide" className="guide-section"><div className="section-heading"><div><div className="eyebrow">SIMPLE AS ONE, TWO, THREE</div><h2>三步，开启更多精彩。</h2></div></div><div className="steps">{[{icon: Gift, title:'选择面额', text:'选择礼品卡面额，填写接收邮箱，每单购买 1 张。'}, {icon: CreditCard,title:'扫码付款',text:'按订单金额微信付款，提交付款通知，等待商家人工核实。'}, {icon: PackageCheck,title:'获取兑换码',text:'核实到账后，在订单详情中查看兑换码，也可使用邮箱查单。'}].map((step,i) => <div key={step.title}><span className="step-num">0{i+1}</span><step.icon size={26}/><h3>{step.title}</h3><p>{step.text}</p></div>)}</div></section>
     <section id="lookup" className="lookup-section"><div><div className="eyebrow">FIND YOUR ORDER</div><h2>你的心意，有迹可循。</h2><p>输入购买邮箱并获取验证码。<br/>验证通过后，仅可查看该邮箱的订单。</p></div><form className="lookup-form" onSubmit={e => { e.preventDefault(); void run('verify', async () => { setFound(null); setFound(await api<Access[]>('/api/order-access/verify', { email: lookupEmail, code })); setCode(''); }); }}><label>购买邮箱<input type="email" required placeholder="you@example.com" value={lookupEmail} disabled={!!busy} onChange={e => { setLookupEmail(e.target.value); setFound(null); setCode(''); }}/></label><label>邮箱验证码<div className="input-action"><input required pattern="[0-9]{6}" inputMode="numeric" maxLength={6} placeholder="6 位数字验证码" value={code} disabled={!!busy} onChange={e => { setCode(e.target.value); setFound(null); }}/><button type="button" disabled={!!busy || cooldown > 0} onClick={() => { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lookupEmail)) { setNotice('请先填写有效的购买邮箱'); return; } void run('send', async () => { setFound(null); await api('/api/order-access/send-code', { email: lookupEmail }); setCooldown(60); setNotice('验证码已发送，请检查邮箱'); }); }}>{cooldown ? `${cooldown}s 后重发` : '发送验证码'}</button></div></label><button className="button dark full" disabled={!!busy}><Search size={17}/>{busy === 'verify' ? '正在查询…' : '验证并查询订单'}</button></form></section>
     {found && <dialog ref={resultsRef} className="checkout-dialog results-dialog" aria-labelledby="results-title"
@@ -168,5 +183,5 @@ function Store() {
         </> : <div className="results-empty"><ReceiptText size={32}/><p>该邮箱暂无订单</p></div>}
       </section>
     </dialog>}
-    <section className="faq"><h2>购买前的小提醒</h2>{[['礼品卡适用于哪些地区？','本店销售 Apple 美国地区礼品卡，请在购买前核实你的账户地区及官方兑换条件。'],['付款后多久可以收到兑换码？','付款需要商家人工核实。实际到账确认后交付兑换码，具体处理时间及售后方式请与商家确认。'],['如何找回我的订单？','在本页输入购买邮箱，获取并填写邮箱验证码，验证通过后查看该邮箱的订单。']].map(([q,a]) => <details key={q}><summary>{q}<ChevronDown size={17}/></summary><p>{a}</p></details>)}</section></main><Footer/></>;
+    <section className="faq"><h2>购买前的小提醒</h2>{[['礼品卡适用于哪些地区？','本店销售 Apple 美国地区礼品卡，请在购买前核实你的账户地区及官方兑换条件。'],['付款后多久可以收到兑换码？','提交付款通知后预计 5～15 分钟内完成核实并发卡。超过 15 分钟请提供订单号联系商家，请勿重复付款。'],['如何找回我的订单？','在本页输入购买邮箱，获取并填写邮箱验证码，验证通过后查看该邮箱的订单。']].map(([q,a]) => <details key={q}><summary>{q}<ChevronDown size={17}/></summary><p>{a}</p></details>)}</section></main><Footer/></>;
 }

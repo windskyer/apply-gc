@@ -293,7 +293,8 @@ func (a *app) order(w http.ResponseWriter, r *http.Request) {
 	var amount int64
 	var q int
 	var expiry time.Time
-	e := a.db.QueryRowContext(r.Context(), `SELECT o.email,o.payment_status,o.delivery_status,o.amount_cents,o.quantity,o.expires_at,p.name,o.payment_qr FROM orders o JOIN products p ON p.id=o.product_id WHERE o.id=?`, r.PathValue("id")).Scan(&email, &payment, &delivery, &amount, &q, &expiry, &name, &qr)
+	var reviewStarted *time.Time
+	e := a.db.QueryRowContext(r.Context(), `SELECT o.email,o.payment_status,o.delivery_status,o.amount_cents,o.quantity,o.expires_at,o.review_started_at,p.name,o.payment_qr FROM orders o JOIN products p ON p.id=o.product_id WHERE o.id=?`, r.PathValue("id")).Scan(&email, &payment, &delivery, &amount, &q, &expiry, &reviewStarted, &name, &qr)
 	if e != nil {
 		logging.From(r.Context()).Error("order.failed", "error", e)
 		fail(w, 500, "读取失败")
@@ -320,7 +321,7 @@ func (a *app) order(w http.ResponseWriter, r *http.Request) {
 			cards = append(cards, s)
 		}
 	}
-	reply(w, 200, map[string]any{"id": r.PathValue("id"), "email": email, "product": name, "quantity": q, "amount_cents": amount, "payment_status": payment, "delivery_status": delivery, "expires_at": expiry, "cards": cards, "payment_qr": qr})
+	reply(w, 200, map[string]any{"id": r.PathValue("id"), "email": email, "product": name, "quantity": q, "amount_cents": amount, "payment_status": payment, "delivery_status": delivery, "expires_at": expiry, "review_started_at": reviewStarted, "mail_enabled": mailConfigured(), "cards": cards, "payment_qr": qr})
 }
 func (a *app) notice(w http.ResponseWriter, r *http.Request) {
 	if !a.authorized(r) {
@@ -335,9 +336,15 @@ func (a *app) notice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	tag, e := tx.ExecContext(ctx, `UPDATE orders SET payment_status='review' WHERE id=? AND payment_status='pending' AND expires_at>UTC_TIMESTAMP(6)`, r.PathValue("id"))
+	tag, e := tx.ExecContext(ctx, `UPDATE orders SET payment_status='review',review_started_at=UTC_TIMESTAMP(6) WHERE id=? AND payment_status='pending' AND expires_at>UTC_TIMESTAMP(6)`, r.PathValue("id"))
 	if e == nil && affected(tag) > 0 {
-		_, e = tx.ExecContext(ctx, `INSERT INTO jobs(order_id,kind) VALUES(?,'telegram') ON DUPLICATE KEY UPDATE order_id=order_id`, r.PathValue("id"))
+		_, e = tx.ExecContext(ctx, `INSERT INTO jobs(order_id,kind,next_at)
+			SELECT o.id,t.kind,TIMESTAMPADD(MINUTE,t.delay_minutes,o.review_started_at)
+			FROM orders o CROSS JOIN (
+				SELECT 'telegram' AS kind,0 AS delay_minutes
+				UNION ALL SELECT 'telegram_5',5
+				UNION ALL SELECT 'telegram_15',15
+			) t WHERE o.id=?`, r.PathValue("id"))
 	}
 	if e == nil {
 		e = tx.Commit()
@@ -588,8 +595,12 @@ func (a *app) sendJob(ctx context.Context) {
 	}
 	defer tx.Rollback()
 	var jid, amount int64
-	var id, email, name string
-	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email,o.amount_cents,p.name FROM jobs j JOIN orders o ON o.id=j.order_id JOIN products p ON p.id=o.product_id WHERE j.kind='telegram' AND NOT j.done AND j.next_at<=now() AND o.payment_status='review' ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email, &amount, &name)
+	var id, email, name, kind string
+	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email,o.amount_cents,p.name,j.kind FROM jobs j JOIN orders o ON o.id=j.order_id JOIN products p ON p.id=o.product_id WHERE j.kind IN ('telegram','telegram_5','telegram_15') AND NOT j.done
+		AND j.next_at<=UTC_TIMESTAMP(6) AND o.payment_status='review'
+		AND (o.review_started_at IS NULL OR j.kind='telegram_15'
+			OR UTC_TIMESTAMP(6)<TIMESTAMPADD(MINUTE,IF(j.kind='telegram',5,15),o.review_started_at))
+		ORDER BY j.next_at,j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email, &amount, &name, &kind)
 	if errors.Is(e, sql.ErrNoRows) {
 		return
 	}
@@ -598,12 +609,19 @@ func (a *app) sendJob(ctx context.Context) {
 		return
 	}
 	payload := telegramOrderPayload(a.chat, id, name, email, amount)
+	if kind != "telegram" {
+		minutes := "5"
+		if kind == "telegram_15" {
+			minutes = "15"
+		}
+		payload["text"] = "<b>⏰ 付款待核实已满 " + minutes + " 分钟，请尽快处理</b>\n" + payload["text"].(string)
+	}
 	err := a.sendTelegramOrder(ctx, payload)
 	ok := err == nil
 	if err != nil {
 		slog.Error("telegram_notify.failed", "stage", "send_message", "job_id", jid, "order_id", id, "retry_seconds", 60, "error", err)
 	}
-	_, e = tx.ExecContext(ctx, `UPDATE jobs SET done=?,attempts=attempts+1,next_at=now()+INTERVAL 60 SECOND WHERE id=?`, ok, jid)
+	_, e = tx.ExecContext(ctx, `UPDATE jobs SET done=?,attempts=attempts+1,next_at=UTC_TIMESTAMP(6)+INTERVAL 60 SECOND WHERE id=?`, ok, jid)
 	if e != nil {
 		slog.Error("telegram_notify.failed", "stage", "update_job", "job_id", jid, "order_id", id, "error", e)
 		return
