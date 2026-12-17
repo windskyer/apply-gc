@@ -167,7 +167,7 @@ func TestTelegramPhotoFallback(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
 	})}
 	a := &app{bot: "test-token"}
-	err := a.sendTelegramOrder(context.Background(), telegramOrderPayload("123", "ABC123", "Apple", "buyer@example.com", 14000))
+	err := a.sendTelegramCard(context.Background(), telegramOrderPayload("123", "ABC123", "Apple", "buyer@example.com", 14000))
 	if err != nil || calls != 2 {
 		t.Fatalf("calls=%d err=%v", calls, err)
 	}

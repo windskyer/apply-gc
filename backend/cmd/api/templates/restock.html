@@ -1,8 +1,23 @@
 {{define "restock"}}{{template "header" .}}
-<div style="background:#f0f5ec;border-radius:10px;padding:20px;color:#245e47;line-height:1.9">
-<strong>预约编号 · {{.ID}}</strong><br>
-预约完成时间（北京时间）<br><strong>{{.Completed}}</strong>
-</div>
-<p style="line-height:2">{{.Product}} × {{.Quantity}} 张<br>参考总价：¥{{.Total}}</p>
-<p style="font-size:13px;line-height:1.9;color:#58675e">{{.Note}}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f0f5ec;border-radius:12px;color:#245e47;">
+<tr><td style="padding:16px 0 6px 18px;font-size:14px;">预约编号 <strong style="font-size:18px;">{{.ID}}</strong></td>
+<td align="right" style="padding:16px 16px 6px 0;"><span style="display:inline-block;background:#fff3d9;color:#885013;font-size:12px;font-weight:bold;padding:5px 10px;border-radius:16px;">等待补货</span></td></tr>
+<tr><td colspan="2" style="padding:0 18px 16px;font-size:13px;line-height:1.8;">预约完成时间（北京时间）<br><strong style="font-size:15px;">{{.Completed}}</strong></td></tr>
+</table>
+<h2 style="margin:24px 0 12px;font-size:16px;color:#222a26;">预约明细</h2>
+<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #dfe7dd;border-radius:12px;font-size:14px;line-height:1.6;">
+<tr><td colspan="2" style="padding:16px 16px 12px;font-size:16px;font-weight:bold;overflow-wrap:anywhere;">{{.Product}}</td></tr>
+<tr><td style="padding:4px 0 4px 16px;color:#58675e;">参考单价</td><td align="right" style="padding:4px 16px 4px 0;">¥{{.UnitPrice}} / 张</td></tr>
+<tr><td style="padding:4px 0 14px 16px;color:#58675e;">预约数量</td><td align="right" style="padding:4px 16px 14px 0;">{{.Quantity}} 张</td></tr>
+<tr><td style="padding:12px 0 12px 16px;border-top:1px dashed #cbd9cc;color:#245e47;font-weight:bold;">参考总价</td>
+<td align="right" style="padding:12px 16px 12px 0;border-top:1px dashed #cbd9cc;font-size:21px;font-weight:bold;color:#245e47;">¥{{.Total}}</td></tr>
+</table>
+<h2 style="margin:24px 0 12px;font-size:16px;">接下来怎么做？</h2>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;line-height:1.8;color:#526056;">
+{{range .Steps}}<tr>
+<td valign="top" width="32" style="padding-bottom:12px;"><span style="display:inline-block;width:22px;line-height:22px;text-align:center;border-radius:50%;background:#e8f1e7;color:#245e47;font-weight:bold;">{{.Number}}</span></td>
+<td valign="top" style="padding-bottom:12px;"><strong style="color:#222a26;font-size:14px;">{{.Title}}</strong><br>{{.Detail}}</td>
+</tr>{{end}}
+</table>
+<p style="margin:4px 0 0;padding:12px 14px;border-left:3px solid #92b29c;background:#f7f9f5;color:#526056;font-size:12px;line-height:1.8;">{{.Note}}</p>
 {{template "footer" .}}{{end}}

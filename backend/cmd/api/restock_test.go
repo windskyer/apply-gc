@@ -14,15 +14,14 @@ func TestRestockTelegram(t *testing.T) {
 	old := telegramClient
 	t.Cleanup(func() { telegramClient = old })
 	telegramClient = &http.Client{Transport: mailTransport(func(r *http.Request) (*http.Response, error) {
-		var payload map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			t.Fatal(err)
+		if !strings.HasSuffix(r.URL.Path, "/sendPhoto") || r.ParseMultipartForm(1<<20) != nil || len(r.MultipartForm.File["photo"]) != 1 {
+			t.Fatal("missing reservation banner")
 		}
-		if !strings.HasSuffix(r.URL.Path, "/sendMessage") || payload["chat_id"] != "123" || payload["reply_markup"] != nil {
-			t.Fatal("wrong destination or payment actions")
+		if r.FormValue("chat_id") != "123" || r.FormValue("reply_markup") != "" || r.FormValue("parse_mode") != "HTML" {
+			t.Fatal("wrong destination, format or payment actions")
 		}
-		for _, part := range []string{"R42", "A &amp; B", "us20", "$20 × 3", "¥140.05", "¥420.15", "buyer@example.com", "2026-12-18 01:00:00"} {
-			if !strings.Contains(payload["text"].(string), part) {
+		for _, part := range []string{"🔔", "📧", "💰", "R42", "A &amp; B", "us20", "$20 × 3", "¥140.05", "¥420.15", "buyer@example.com", "2026-12-18 01:00:00"} {
+			if !strings.Contains(r.FormValue("caption"), part) {
 				t.Errorf("missing %s", part)
 			}
 		}
@@ -52,7 +51,7 @@ func TestRestockConfirmation(t *testing.T) {
 			t.Fatal("wrong recipient or subject")
 		}
 		for _, body := range []string{m.Text, m.HTML} {
-			for _, part := range []string{"R42", "2026-12-18 01:00:00", "北京时间", "420.15", "3 张", "到货时间尚未确定"} {
+			for _, part := range []string{"R42", "2026-12-18 01:00:00", "北京时间", "¥140.05", "¥420.15", "等待补货", "无需付款", "3 张", "到货时间尚未确定"} {
 				if !strings.Contains(body, part) {
 					t.Errorf("missing %s", part)
 				}

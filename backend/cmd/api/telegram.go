@@ -54,16 +54,19 @@ func (a *app) telegramCall(ctx context.Context, method string, payload any, resu
 	return a.telegramRequest(ctx, method, "application/json", body, result)
 }
 
-func (a *app) sendTelegramOrder(ctx context.Context, payload map[string]any) error {
+func (a *app) sendTelegramCard(ctx context.Context, payload map[string]any) error {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
-	keyboard, err := json.Marshal(payload["reply_markup"])
-	if err != nil {
-		return err
+	fields := map[string]string{"chat_id": payload["chat_id"].(string), "caption": payload["text"].(string), "parse_mode": "HTML"}
+	if markup, ok := payload["reply_markup"]; ok {
+		keyboard, err := json.Marshal(markup)
+		if err != nil {
+			return err
+		}
+		fields["reply_markup"] = string(keyboard)
 	}
-	fields := map[string]string{"chat_id": payload["chat_id"].(string), "caption": payload["text"].(string), "parse_mode": "HTML", "reply_markup": string(keyboard)}
 	for key, value := range fields {
-		if err = form.WriteField(key, value); err != nil {
+		if err := form.WriteField(key, value); err != nil {
 			return err
 		}
 	}
@@ -122,21 +125,31 @@ func (a *app) telegramRequest(ctx context.Context, method, contentType string, b
 
 // Telegram supports a small HTML subset; every dynamic field is escaped.
 func telegramOrderText(id, name, email string, amount int64, status string, actor int64, mailEnabled bool) string {
-	title, detail := "🧾 待核实收款", "请先核对微信实际到账与付款备注，再选择下方操作。"
+	title := "🧾 待核实收款"
+	detail := "🔎 <b>核对微信收款记录</b>\n请核对到账金额和付款备注中的订单号。确认收款后将立即发卡。"
 	switch status {
 	case "confirmed":
 		title = "✅ 已确认收款"
-		detail = "兑换码已交付，买家可在商城查单。\n邮件：已加入发送队列。"
-		if !mailEnabled {
-			detail = "兑换码已交付，买家可在商城查单。\n邮件：服务未配置，配置后会继续发送。"
+		detail = "📦 <b>兑换码已交付</b>\n买家可在商城查询订单并复制兑换码。"
+		if mailEnabled {
+			detail += "\n📨 发卡邮件已加入发送队列。"
+		} else {
+			detail += "\n📨 邮件服务未配置，配置后将继续发送。"
 		}
 	case "rejected":
 		title = "❌ 未确认收款"
-		detail = "订单未通过审核，占用库存已释放。"
+		detail = "📦 <b>库存已释放</b>\n订单未通过审核，未发放兑换码。"
 	}
-	text := fmt.Sprintf("<b>GC · %s</b>\n\n<b>订单金额　¥ %d.%02d</b>\n\n订单号　<code>%s</code>\n商品　　%s\n邮箱　　<code>%s</code>\n\n%s", title, amount/100, amount%100, html.EscapeString(id), html.EscapeString(name), html.EscapeString(email), detail)
+	text := fmt.Sprintf(`<b>%s · GC</b>
+💰 订单金额  <b>¥ %d.%02d</b>
+
+🧾 订单号  <code>%s</code>
+🎁 商品  %s
+📧 邮箱  <code>%s</code>
+
+%s`, title, amount/100, amount%100, html.EscapeString(id), html.EscapeString(name), html.EscapeString(email), detail)
 	if actor != 0 {
-		text += fmt.Sprintf("\n\n处理人　<code>%d</code>", actor)
+		text += fmt.Sprintf("\n\n👤 处理人  <code>%d</code>", actor)
 	}
 	return text
 }

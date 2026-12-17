@@ -92,19 +92,19 @@ type restockNotice struct {
 func (n restockNotice) text() string {
 	total := n.price * int64(n.Quantity)
 	return fmt.Sprintf(`<b>🔔 补货预约 · 待跟进</b>
-预约编号：<code>R%d</code>
-预约时间：%s（北京时间）
+🧾 预约编号  <code>R%d</code>
+🕒 %s（北京时间）
 
-<b>商品需求</b>
-商品：%s
-商品 ID：<code>%s</code>
-面额：$%d × %d 张
-参考单价：¥%d.%02d
-参考总价：<b>¥%d.%02d</b>
+🎁 <b>%s</b>
+🏷 商品 ID  <code>%s</code>
+🎫 面额与数量  $%d × %d 张
+💵 参考单价  ¥%d.%02d
+💰 参考总价  <b>¥%d.%02d</b>
 
-<b>联系客户</b>
-邮箱：<code>%s</code>
-补货后请通过邮箱通知客户下单。
+📧 <b>客户邮箱</b>
+<code>%s</code>
+
+📌 <b>到货后请邮件通知客户下单</b>
 仅登记需求，未收款、未锁定库存。`, n.id, n.completedAt(), html.EscapeString(n.name), html.EscapeString(n.ProductID), n.face, n.Quantity, n.price/100, n.price%100, total/100, total%100, html.EscapeString(n.Email))
 }
 
@@ -155,7 +155,7 @@ func (a *app) sendRestock(ctx context.Context) error {
 }
 
 func (a *app) notifyRestock(ctx context.Context, n restockNotice) error {
-	return a.telegramCall(ctx, "sendMessage", map[string]any{"chat_id": a.chat, "parse_mode": "HTML", "text": n.text(), "link_preview_options": map[string]bool{"is_disabled": true}}, nil)
+	return a.sendTelegramCard(ctx, map[string]any{"chat_id": a.chat, "parse_mode": "HTML", "text": n.text(), "link_preview_options": map[string]bool{"is_disabled": true}})
 }
 
 func (n restockNotice) completedAt() string {
@@ -164,20 +164,34 @@ func (n restockNotice) completedAt() string {
 
 func (n restockNotice) sendConfirmation(ctx context.Context) error {
 	total := n.price * int64(n.Quantity)
+	type step struct {
+		Number        int
+		Title, Detail string
+	}
 	data := struct {
 		mailBrand
-		ID, Completed, Product, Total, Note string
-		Quantity                            int
+		ID, Completed, Product, UnitPrice, Total, Note string
+		Steps                                          []step
+		Quantity                                       int
 	}{
-		mailBrand: mailBrand{Title: "补货预约已完成", Preheader: "您的补货需求已登记，请保留预约编号。", Intro: "我们已收到您的补货需求，详情如下。"},
+		mailBrand: mailBrand{Title: "补货预约已完成", Preheader: "您的补货需求已登记，请保留预约编号。", Intro: "您的需求已登记，当前无需付款。请保留预约编号，方便后续咨询。"},
 		ID:        fmt.Sprintf("R%d", n.id), Completed: n.completedAt(), Product: n.name, Quantity: n.Quantity, Total: fmt.Sprintf("%d.%02d", total/100, total%100),
-		Note: "以上时间为预约登记完成时间。到货时间尚未确定，请留意商家的补货通知。预约不收款、不锁定库存或价格，到货后请另行下单。如非本人操作，请忽略本邮件。",
+		UnitPrice: fmt.Sprintf("%d.%02d", n.price/100, n.price%100),
+		Steps: []step{
+			{1, "留意到货通知", "到货时间尚未确定，请留意预约邮箱中的商家通知。同一商品 24 小时内无需重复预约。"},
+			{2, "到货后回商城下单", "预约不锁定库存或价格。请先核对商品面额、可售数量和最新售价，再提交订单。"},
+		},
+		Note: "礼品卡仅适用于美国地区 Apple 账户。如非本人预约，请忽略本邮件。",
 	}
 	body, err := renderMailTemplate("restock", data)
 	if err != nil {
 		return err
 	}
-	text := fmt.Sprintf("补货预约已完成 · %s\n预约完成时间：%s（北京时间）\n商品：%s × %d 张\n参考总价：¥%s\n\n%s", data.ID, data.Completed, data.Product, data.Quantity, data.Total, data.Note)
+	text := fmt.Sprintf("补货预约已完成 · %s\n%s\n预约完成时间：%s（北京时间）\n\n预约明细 · 等待补货\n商品：%s\n参考单价：¥%s / 张\n预约数量：%d 张\n参考总价：¥%s\n", data.ID, data.Intro, data.Completed, data.Product, data.UnitPrice, data.Quantity, data.Total)
+	for _, step := range data.Steps {
+		text += fmt.Sprintf("\n%d. %s\n%s\n", step.Number, step.Title, step.Detail)
+	}
+	text += "\n" + data.Note
 	return sendMail(ctx, n.Email, "GC · 补货预约已完成 · "+data.ID, text, body)
 }
 

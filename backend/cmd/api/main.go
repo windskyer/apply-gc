@@ -616,7 +616,7 @@ func (a *app) sendJob(ctx context.Context) {
 		}
 		payload["text"] = "<b>⏰ 付款待核实已满 " + minutes + " 分钟，请尽快处理</b>\n" + payload["text"].(string)
 	}
-	err := a.sendTelegramOrder(ctx, payload)
+	err := a.sendTelegramCard(ctx, payload)
 	ok := err == nil
 	if err != nil {
 		slog.Error("telegram_notify.failed", "stage", "send_message", "job_id", jid, "order_id", id, "retry_seconds", 60, "error", err)
