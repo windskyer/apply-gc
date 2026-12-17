@@ -1,0 +1,8 @@
+{{define "restock"}}{{template "header" .}}
+<div style="background:#f0f5ec;border-radius:10px;padding:20px;color:#245e47;line-height:1.9">
+<strong>预约编号 · {{.ID}}</strong><br>
+预约完成时间（北京时间）<br><strong>{{.Completed}}</strong>
+</div>
+<p style="line-height:2">{{.Product}} × {{.Quantity}} 张<br>参考总价：¥{{.Total}}</p>
+<p style="font-size:13px;line-height:1.9;color:#58675e">{{.Note}}</p>
+{{template "footer" .}}{{end}}

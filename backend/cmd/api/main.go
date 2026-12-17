@@ -158,7 +158,7 @@ func (a *app) products(w http.ResponseWriter, r *http.Request) {
 			fail(w, 500, "读取失败")
 			return
 		}
-		out = append(out, map[string]any{"id": id, "name": n, "face_usd": usd, "price_cents": cents, "stock": stock, "payment_qr": qr})
+		out = append(out, map[string]any{"id": id, "name": n, "face_usd": usd, "price_cents": cents, "stock": stock, "can_reserve": a.bot != "" && a.chat != "", "payment_qr": qr})
 	}
 	if e = rows.Err(); e != nil {
 		logging.From(r.Context()).Error("products.failed", "error", e)
@@ -692,6 +692,7 @@ func main() {
 	mux.HandleFunc("GET /api/products", a.products)
 	mux.HandleFunc("POST /api/order-access/send-code", a.sendCode)
 	mux.HandleFunc("POST /api/order-access/verify", a.verifyCode)
+	mux.HandleFunc("POST /api/restock", a.reserveRestock)
 	mux.HandleFunc("POST /api/orders", a.create)
 	mux.HandleFunc("GET /api/orders/{id}", a.order)
 	mux.HandleFunc("POST /api/orders/{id}/paid-notice", a.notice)
@@ -733,6 +734,12 @@ func main() {
 		slog.Warn("mail.disabled", "reason", "configure RESEND_API_KEY and RESEND_FROM_EMAIL")
 	}
 	go a.worker(ctx)
+	if a.bot != "" && a.chat != "" {
+		go restockWorker(ctx, "telegram", a.sendRestock)
+	}
+	if mailConfigured() {
+		go restockWorker(ctx, "email", a.sendRestockMail)
+	}
 	go a.telegramPoll(ctx)
 	limited := rateLimit(mux)
 	srv := &http.Server{Addr: listenAddr(), Handler: requestLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

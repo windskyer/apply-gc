@@ -1,4 +1,4 @@
-export type Product = { id: string; name: string; face_usd: number; price_cents: number; stock: number; payment_qr: string };
+export type Product = { id: string; name: string; face_usd: number; price_cents: number; stock: number; can_reserve: boolean; payment_qr: string };
 export type AdminProduct = Product & { active: boolean; reserved: number; delivered: number; total: number };
 export type Access = { id: string; access_token: string };
 export type Order = { id: string; email: string; product: string; quantity: number; amount_cents: number; payment_status: string; delivery_status: string; expires_at: string; review_started_at: string | null; mail_enabled: boolean; cards: string[]; payment_qr: string };

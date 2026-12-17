@@ -62,3 +62,26 @@ CREATE TABLE IF NOT EXISTS payment_qr_images (
  content MEDIUMBLOB NOT NULL,
  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS restock_requests (
+ id BIGINT PRIMARY KEY AUTO_INCREMENT,
+ product_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ product_name VARCHAR(255) NOT NULL,
+ face_usd INT NOT NULL,
+ price_cents BIGINT NOT NULL,
+ email VARCHAR(254) NOT NULL,
+ quantity INT NOT NULL,
+ created_at DATETIME(6) NOT NULL,
+ next_at DATETIME(6) NULL,
+ FOREIGN KEY (product_id) REFERENCES products(id),
+ INDEX restock_duplicate(product_id,email,created_at),
+ INDEX restock_queue(next_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS restock_mail_queue (
+ request_id BIGINT PRIMARY KEY,
+ next_at DATETIME(6) NOT NULL,
+ attempts INT NOT NULL DEFAULT 0,
+ FOREIGN KEY (request_id) REFERENCES restock_requests(id),
+ INDEX restock_mail_due(next_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

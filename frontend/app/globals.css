@@ -222,7 +222,7 @@ footer>a:last-child:active{background:var(--soft)}
 
 .product-card:disabled{opacity:1;background:#fcfdfa}
 .product-card:disabled>:not(.product-top){opacity:.48}
-.product-card:disabled .stock{color:#c62828;font-size:12px;font-weight:600}
+.product-card[data-restock=true] .stock{color:#c62828;font-size:12px;font-weight:600}
 .apple-mark{display:block;flex:none;object-fit:contain}
 
 .card-hold{font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -243,3 +243,7 @@ footer>a:last-child:active{background:var(--soft)}
 .review-wait strong{font-size:24px;font-variant-numeric:tabular-nums;vertical-align:middle}
 .order-dialog .review-wait p{font-size:13px;color:#505f55}
 .order-dialog .review-wait [role=status]{color:#904606}
+
+.restock-link{display:inline-flex;align-items:center;gap:4px;color:var(--green);font-size:12px;font-weight:600}
+.restock-note,.restock-success p{font-size:12px;line-height:1.8;color:#58675e;margin:16px 0}
+.restock-success{text-align:center;color:var(--green)}
