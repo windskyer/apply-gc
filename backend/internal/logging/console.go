@@ -116,7 +116,7 @@ func (h *consoleHandler) Handle(_ context.Context, record slog.Record) error {
 		if strings.ContainsAny(value, " \n\r\t\x1b") {
 			value = strconv.Quote(value)
 		}
-		fmt.Fprintf(&line, " %s=%s", safe(key), value)
+		fmt.Fprintf(&line, " %s%s", paint(safe(key)+"=", "\x1b[90m"), paint(value, "\x1b[96m"))
 	}
 	line.WriteByte('\n')
 	h.mu.Lock()
