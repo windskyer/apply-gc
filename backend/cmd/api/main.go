@@ -26,20 +26,37 @@ import (
 	"net/mail"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 )
 
 type app struct {
+	sessions         adminSessions
 	db               *sql.DB
 	box              cipher.AEAD
 	admin, bot, chat string
+	adminUsername    string
 	admins           map[int64]bool
 }
 
 func env(k string) string { return strings.TrimSpace(os.Getenv(k)) }
+
+func adminEmail() (string, error) {
+	username := strings.ToLower(env("ADMIN_USERNAME"))
+	if username == "" {
+		return "suifeng10078@gmail.com", nil
+	}
+	addr, err := mail.ParseAddress(username)
+	_, domain, _ := strings.Cut(username, "@")
+	if err != nil || addr.Address != username || !strings.Contains(domain, ".") {
+		return "", errors.New("ADMIN_USERNAME must be an email address")
+	}
+	return username, nil
+}
 
 // ADMIN_TOKEN remains a fallback for existing installations.
 func adminPassword() (string, error) {
@@ -122,15 +139,6 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	return true
-}
-func (a *app) adminOnly(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if a.admin == "" || !hmac.Equal([]byte(hash(r.Header.Get("Authorization"))), []byte(hash("Bearer "+a.admin))) {
-			fail(w, 401, "管理员密码错误或未登录")
-			return
-		}
-		h(w, r)
-	}
 }
 func (a *app) products(w http.ResponseWriter, r *http.Request) {
 	rows, e := a.db.QueryContext(r.Context(), `SELECT p.id,p.name,p.face_usd,p.price_cents,p.payment_qr,(SELECT count(*) FROM gift_cards c WHERE c.product_id=p.id AND c.order_id IS NULL) FROM products p WHERE active ORDER BY face_usd`)
@@ -432,6 +440,33 @@ func (a *app) reviewHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, 200, map[string]bool{"ok": true})
 }
+
+var giftCodePattern = regexp.MustCompile("^X[A-Z0-9]{15}$")
+
+func normalizeGiftCodes(codes []string) error {
+	seen := make(map[string]int, len(codes))
+	for i, raw := range codes {
+		code := strings.Map(func(r rune) rune {
+			if unicode.IsSpace(r) {
+				return -1
+			}
+			if r >= 'a' && r <= 'z' {
+				return r - 'a' + 'A'
+			}
+			return r
+		}, raw)
+		if !giftCodePattern.MatchString(code) {
+			return fmt.Errorf("第 %d 行格式错误，兑换码须以 X 开头，共 16 位英文字母或数字", i+1)
+		}
+		if first, exists := seen[code]; exists {
+			return fmt.Errorf("第 %d 行与第 %d 行兑换码重复", i+1, first)
+		}
+		codes[i] = code
+		seen[code] = i + 1
+	}
+	return nil
+}
+
 func (a *app) importCards(w http.ResponseWriter, r *http.Request) {
 	var v struct {
 		ProductID string   `json:"product_id"`
@@ -444,6 +479,10 @@ func (a *app) importCards(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "每次导入 1–1000 张")
 		return
 	}
+	if err := normalizeGiftCodes(v.Codes); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
 	ctx := r.Context()
 	tx, e := a.db.BeginTx(ctx, nil)
 	if e != nil {
@@ -453,12 +492,7 @@ func (a *app) importCards(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	for _, code := range v.Codes {
-		code = strings.TrimSpace(code)
-		if code == "" {
-			fail(w, 400, "卡密不能为空")
-			return
-		}
-		_, e = tx.ExecContext(ctx, `INSERT INTO gift_cards(product_id,ciphertext,fingerprint) VALUES(?,?,?)`, v.ProductID, a.encrypt(code), hash(strings.ToUpper(code)))
+		_, e = tx.ExecContext(ctx, `INSERT INTO gift_cards(product_id,ciphertext,fingerprint) VALUES(?,?,?)`, v.ProductID, a.encrypt(code), hash(code))
 		if e != nil {
 			logging.From(ctx).Error("inventory.import_failed", "product_id", v.ProductID, "error", e)
 			fail(w, 409, "商品不存在或卡密重复，整批未导入")
@@ -498,7 +532,7 @@ func (a *app) productAdmin(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, map[string]bool{"ok": true})
 }
 func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
-	rows, e := a.db.QueryContext(r.Context(), `SELECT o.id,o.email,o.amount_cents,o.payment_status,o.delivery_status,o.created_at,CASE WHEN o.payment_status<>'confirmed' THEN 'not_ready' WHEN j.id IS NULL THEN 'not_queued' WHEN j.done THEN 'sent' WHEN j.attempts>0 THEN 'retrying' ELSE 'queued' END FROM orders o LEFT JOIN jobs j ON j.order_id=o.id AND j.kind='mail' WHERE o.archived_at IS NULL ORDER BY o.created_at DESC LIMIT 200`)
+	rows, e := a.db.QueryContext(r.Context(), `SELECT o.id,o.email,o.amount_cents,o.payment_status,o.delivery_status,o.created_at,o.archived_at IS NOT NULL,CASE WHEN o.payment_status<>'confirmed' THEN 'not_ready' WHEN j.id IS NULL THEN 'not_queued' WHEN j.done THEN 'sent' WHEN j.attempts>0 THEN 'retrying' ELSE 'queued' END FROM orders o LEFT JOIN jobs j ON j.order_id=o.id AND j.kind='mail' WHERE (? OR o.archived_at IS NULL) ORDER BY o.created_at DESC,o.id DESC LIMIT 200`, r.URL.Query().Get("include_archived") == "1")
 	if e != nil {
 		logging.From(r.Context()).Error("adminOrders.failed", "error", e)
 		fail(w, 500, "读取失败")
@@ -507,10 +541,11 @@ func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []any{}
 	for rows.Next() {
+		var archived bool
 		var id, email, p, d, mailStatus string
 		var amount int64
 		var t time.Time
-		if e = rows.Scan(&id, &email, &amount, &p, &d, &t, &mailStatus); e != nil {
+		if e = rows.Scan(&id, &email, &amount, &p, &d, &t, &archived, &mailStatus); e != nil {
 			logging.From(r.Context()).Error("adminOrders.failed", "error", e)
 			fail(w, 500, "读取失败")
 			return
@@ -518,7 +553,7 @@ func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
 		if p == "confirmed" && !mailConfigured() && mailStatus != "sent" {
 			mailStatus = "unconfigured"
 		}
-		out = append(out, map[string]any{"id": id, "email": email, "amount_cents": amount, "payment_status": p, "delivery_status": d, "created_at": t, "mail_status": mailStatus})
+		out = append(out, map[string]any{"id": id, "email": email, "amount_cents": amount, "payment_status": p, "delivery_status": d, "created_at": t, "mail_status": mailStatus, "archived": archived})
 	}
 	reply(w, 200, out)
 }
@@ -557,7 +592,7 @@ func (a *app) sendJob(ctx context.Context) {
 		return
 	}
 	payload := telegramOrderPayload(a.chat, id, name, email, amount)
-	err := a.telegramCall(ctx, "sendMessage", payload, nil)
+	err := a.sendTelegramOrder(ctx, payload)
 	ok := err == nil
 	if err != nil {
 		slog.Error("telegram_notify.failed", "stage", "send_message", "job_id", jid, "order_id", id, "retry_seconds", 60, "error", err)
@@ -606,6 +641,10 @@ func main() {
 	}
 	block, _ := aes.NewCipher(key)
 	box, _ := cipher.NewGCM(block)
+	username, e := adminEmail()
+	if e != nil {
+		fatal("server.config_invalid", e)
+	}
 	password, e := adminPassword()
 	if e != nil {
 		fatal("server.fatal", e)
@@ -618,7 +657,7 @@ func main() {
 	if e = db.PingContext(ctx); e != nil {
 		fatal("server.fatal", e)
 	}
-	a := &app{db: db, box: box, admin: password, bot: env("TG_BOT_TOKEN"), chat: env("TG_CHAT_ID"), admins: map[int64]bool{}}
+	a := &app{db: db, box: box, admin: password, adminUsername: username, bot: env("TG_BOT_TOKEN"), chat: env("TG_CHAT_ID"), admins: map[int64]bool{}}
 	for _, s := range strings.Split(env("TG_ADMIN_IDS"), ",") {
 		id, e := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 		if e == nil {
@@ -632,14 +671,29 @@ func main() {
 	mux.HandleFunc("POST /api/orders", a.create)
 	mux.HandleFunc("GET /api/orders/{id}", a.order)
 	mux.HandleFunc("POST /api/orders/{id}/paid-notice", a.notice)
+	mux.HandleFunc("POST /api/admin/login", a.login)
+	mux.HandleFunc("POST /api/admin/logout", a.logout)
+	mux.HandleFunc("GET /api/admin/session", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]bool{"authenticated": a.sessions.valid(r)})
+	})
 	mux.HandleFunc("GET /api/admin/products", a.adminOnly(a.adminProducts))
 	mux.HandleFunc("POST /api/admin/products", a.adminOnly(a.productAdmin))
+	mux.HandleFunc("GET /api/admin/cards", a.adminOnly(a.adminCards))
+	mux.HandleFunc("POST /api/admin/cards/{id}/reveal", a.adminOnly(a.revealCard))
+	mux.HandleFunc("POST /api/admin/cards/{id}/delete", a.adminOnly(a.deleteCard))
 	mux.HandleFunc("POST /api/admin/cards", a.adminOnly(a.importCards))
 	mux.HandleFunc("GET /api/admin/orders", a.adminOnly(a.adminOrders))
 	mux.HandleFunc("POST /api/admin/orders/{id}/send-mail", a.adminOnly(a.resendOrderMail))
 	mux.HandleFunc("POST /api/admin/orders/{id}/delete", a.adminOnly(a.deleteOrder))
 	mux.HandleFunc("POST /api/admin/review", a.adminOnly(a.reviewHTTP))
-	mux.Handle("/", http.FileServer(http.Dir("../web")))
+	mux.HandleFunc("POST /api/admin/payment-qr", a.adminOnly(a.uploadPaymentQR))
+	// Old static exports may still exist in web/ after an in-place upgrade.
+	mux.HandleFunc("GET /admin", http.NotFound)
+	mux.HandleFunc("GET /admin/", http.NotFound)
+	mux.HandleFunc("GET /admin.html", http.NotFound)
+	static := http.FileServer(http.Dir("../web"))
+	mux.Handle("GET /qr/{file}", a.paymentQRImage(static))
+	mux.Handle("/", static)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.db.PingContext(r.Context()); err != nil {
 			logging.From(r.Context()).Error("database.health_failed", "error", err)

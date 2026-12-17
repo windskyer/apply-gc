@@ -77,7 +77,7 @@ make logs
 
 将 `deploy/nginx/gc.conf` 放到现有 Nginx 的 `tts.conf` 同目录，确保 `gc.flftuu.com` 的 DNS、证书和 FRP 8080 转发就绪，检查 Nginx 配置后重载。
 
-打开 `https://gc.flftuu.com/admin.html`，输入 `.env` 中自行设置的 `ADMIN_PASSWORD`（至少 8 个字符），添加商品和库存。售价单位是人民币分，卡密一行一个。
+打开 `https://gc.flftuu.com/#admin`，输入 `.env` 中自行设置的 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`（至少 8 个字符），添加商品和库存。售价单位是人民币分，兑换码每行一个，每批最多 1,000 条。系统去除空白并转为大写后，要求以 X 开头，共 16 位英文字母或数字。格式错误或重复时整批取消导入。格式检查无法确认是否已兑换。
 
 也可以在自己的电脑建立后台访问隧道：
 
@@ -85,7 +85,7 @@ make logs
 ssh -N -L 18080:127.0.0.1:8080 用户名@服务器
 ```
 
-建立隧道后，打开 `http://127.0.0.1:18080/admin.html`。
+建立隧道后，打开 `http://127.0.0.1:18080/#admin`。
 
 ## 以后怎么用
 
@@ -100,7 +100,7 @@ ssh -N -L 18080:127.0.0.1:8080 用户名@服务器
 ## 前端开发
 
 前端采用 Next.js 16、React 19、TypeScript、Tailwind CSS 4 和 Lucide 图标，源码位于 `frontend/`。
-商城为 `/`，后台为 `/admin.html`。Next.js 静态导出后仍由 Go 服务提供页面，不需要额外运行 Node 服务。
+商城为 `/`，后台为 `/#admin`。Next.js 静态导出后仍由 Go 服务提供页面，不需要额外运行 Node 服务。
 
 ```sh
 cd frontend
@@ -113,10 +113,12 @@ npm run build
 `npm run dev` 启动前端开发服务，自动将 API 与收款码请求代理到 `http://127.0.0.1:8080`，可通过 `GC_API_ORIGIN` 覆盖后端地址。
 Docker 构建会自动完成前端编译，日常继续使用 `make deploy`。
 
-商品收款码放在 `web/qr/`（例如 `web/qr/us25.png`），后台填写 `/qr/us25.png`。
+在后台「商品设置」上传 PNG 或 JPG 收款码（最多 1 MB，单边最多 4096 像素，最多 800 万像素），核对预览后保存商品。图片上传后即存入 MySQL 的 `payment_qr_images` 表，升级时先执行数据库迁移。相同图片复用地址，更换图片保留旧订单的收款码。也可以继续将图片放在 `web/qr/`，手动填写 `/qr/us25.png`。
 商品售价在新后台以人民币元输入，提交时自动转为 API 所需的分。
 
-管理员密码：在 `.env` 添加 `ADMIN_PASSWORD=你的密码`（至少 8 个字符），执行 `docker compose up -d --force-recreate apply-gc` 生效。旧的 `ADMIN_TOKEN` 仅在未设置 `ADMIN_PASSWORD` 时兼容使用；设置密码后旧 Token 不再有效。
+管理员登录通过 HTTPS 提交账号和密码，后续请求使用 HttpOnly、SameSite=Strict 会话 Cookie。默认会话最长 8 小时。勾选「保存密码并保持登录 7 天」后，浏览器可通过密码管理器保存密码，Cookie 有效期为 7 天。网站不会将密码写入 localStorage。退出会撤销当前会话，已保存的密码可在浏览器中单独删除。会话保存在单个服务进程内，服务重启后需重新登录。
+
+管理员账号使用邮箱地址，忽略大小写。`.env` 中的 `ADMIN_USERNAME` 留空或未设置时默认使用 `suifeng10078@gmail.com`。原来使用 `admin` 的部署请改为邮箱地址。设置 `ADMIN_PASSWORD=你的密码`（至少 8 个字符），执行 `docker compose up -d --force-recreate apply-gc` 生效。旧的 `ADMIN_TOKEN` 仅在未设置 `ADMIN_PASSWORD` 时兼容使用；设置密码后旧 Token 不再有效。
 
 Go 后端使用 `log/slog` 统一输出结构化日志，默认 `LOG_FORMAT=text`、`LOG_LEVEL=info`；需要结构化采集时可改为 `json`，排查时可设 `debug`。日志输出到标准错误，由 Docker 收集和轮转。请求日志包含 `request_id`、路由、状态码、耗时和响应字节数，响应头 `X-Request-ID` 可用于关联业务日志；健康检查成功日志仅在 debug 级别输出。订单创建、付款通知入队、Telegram 发送及重试、人工审核、邮件发卡和过期库存释放均有关键日志。不记录请求/响应正文、Authorization、查询参数、验证码或卡密；已配置的密钥、邮箱及数据库重复键值会脱敏。
 
@@ -126,11 +128,11 @@ docker compose logs --since=10m apply-gc
 docker compose logs --since=10m apply-gc | rg 'ABC123'
 ```
 
-后台订单支持确认后从列表删除已收款、未通过和已过期订单；待付款和待核实订单需先处理。删除采用 `orders.archived_at` 标记并记录审核日志，不释放已发卡库存、不影响买家查单。升级时需先运行数据库迁移。
+后台默认显示最近 200 笔未归档订单，勾选「含归档」显示含归档在内的最近 200 笔。已收款、未通过和已过期订单可以归档。归档保留付款和交付记录，买家仍可按购买邮箱查询最近 100 笔订单。
 
 确认收款后自动将兑换码邮件发送至购买邮箱，需配置 `RESEND_API_KEY` 和已验证发件地址 `RESEND_FROM_EMAIL`。后台“发卡邮件”列展示队列和发送状态，已收款订单可点击“发送邮件/重发邮件”补发原兑换码。已提交邮件服务只表示接口接受请求，不代表客户邮箱已送达；发送失败会自动重试，可查看 `mail_job.failed` 日志。
 
-后台库存概览通过管理员接口 `/api/admin/products` 汇总全部商品（含已下架商品），逐项展示未分配、锁定、已交付和累计导入数量，并提供编辑与补货入口；统计基于全量库存，不受最近 200 笔订单列表限制，不返回卡密。未分配库存包括已下架商品库存，上架状态单独显示。
+库存概览包含已下架商品，按可售、锁定和已发统计当前记录。点击商品行查看兑换码明细，每页 20 条。默认只显示尾号，点击眼睛查看单条完整兑换码。仅未分配给订单的兑换码可以删除，确认后永久移除，库存和当前记录数同步减少。
 
 默认 text 日志采用紧凑彩色格式，例如 `13:01:58.314 | INF | http | POST /api/orders 201 12ms`；请求 ID 和响应字节数在 `LOG_LEVEL=debug` 时显示，JSON 格式始终保留结构化字段。设置 `LOG_COLOR=never` 或非空 `NO_COLOR` 可关闭颜色，JSON 不输出颜色。
 

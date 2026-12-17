@@ -30,7 +30,7 @@ func TestCardEncryption(t *testing.T) {
 		t.Fatal("invalid ciphertext accepted")
 	}
 }
-func TestAdminRequiresToken(t *testing.T) {
+func TestAdminRequiresSession(t *testing.T) {
 	a := &app{admin: strings.Repeat("x", 32)}
 	w := httptest.NewRecorder()
 	a.adminOnly(func(_ http.ResponseWriter, _ *http.Request) { t.Fatal("unauthorized request reached handler") })(w, httptest.NewRequest("GET", "/", nil))
@@ -76,20 +76,70 @@ func TestAdminPasswordConfig(t *testing.T) {
 	}
 }
 
-func TestAdminPasswordAuthentication(t *testing.T) {
-	for _, password := range []string{"memorable-password", "wrong-password", ""} {
-		a := &app{admin: "memorable-password"}
-		called := false
-		r := httptest.NewRequest("GET", "/api/admin/orders", nil)
-		r.Header.Set("Authorization", "Bearer "+password)
+func TestAdminEmail(t *testing.T) {
+	for input, want := range map[string]string{
+		"":                          "suifeng10078@gmail.com",
+		"Owner@Example.com":         "owner@example.com",
+		"admin":                     "",
+		"name@example":              "",
+		"Owner <owner@example.com>": "",
+	} {
+		t.Setenv("ADMIN_USERNAME", input)
+		got, err := adminEmail()
+		if got != want || (err != nil) != (want == "") {
+			t.Fatalf("adminEmail(%q) = %q, %v", input, got, err)
+		}
+	}
+}
+
+func TestAdminAuthentication(t *testing.T) {
+	a := &app{adminUsername: "owner@example.com", admin: "password123"}
+	post := func(body string) *http.Request {
+		r := httptest.NewRequest("POST", "https://example.org/api/admin/login", strings.NewReader(body))
+		r.Header.Set("X-GC-Admin", "1")
+		return r
+	}
+	for _, body := range []string{
+		`{"username":"other@example.com","password":"password123"}`,
+		`{"username":"owner@example.com","password":"wrong"}`,
+	} {
 		w := httptest.NewRecorder()
-		a.adminOnly(func(w http.ResponseWriter, r *http.Request) { called = true })(w, r)
-		if called != (password == a.admin) {
-			t.Fatalf("unexpected authentication result for %q", password)
+		a.login(w, post(body))
+		if w.Code != 401 || len(w.Result().Cookies()) != 0 {
+			t.Fatal("invalid credentials accepted")
 		}
-		if !called && w.Code != 401 {
-			t.Fatalf("status=%d", w.Code)
+	}
+	for _, remember := range []bool{false, true} {
+		body := `{"username":"owner@example.com","password":"password123"}`
+		if remember {
+			body = `{"username":"owner@example.com","password":"password123","remember":true}`
 		}
+		w := httptest.NewRecorder()
+		a.login(w, post(body))
+		cookies := w.Result().Cookies()
+		if w.Code != 200 || len(cookies) != 1 {
+			t.Fatal("login failed")
+		}
+		c := cookies[0]
+		if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || (c.MaxAge > 0) != remember {
+			t.Fatal("cookie flags")
+		}
+		r := post("{}")
+		r.AddCookie(c)
+		check := func(want int) {
+			t.Helper()
+			w := httptest.NewRecorder()
+			a.adminOnly(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })(w, r)
+			if w.Code != want {
+				t.Fatalf("got %d want %d", w.Code, want)
+			}
+		}
+		check(204)
+		r.Header.Del("X-GC-Admin")
+		check(403)
+		r.Header.Set("X-GC-Admin", "1")
+		a.logout(httptest.NewRecorder(), r)
+		check(401)
 	}
 }
 

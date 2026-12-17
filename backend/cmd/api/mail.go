@@ -41,6 +41,9 @@ func sendMail(ctx context.Context, to, subject, body string, htmlBody ...string)
 	message := map[string]any{"from": from, "to": []string{to}, "subject": subject, "text": body}
 	if len(htmlBody) > 0 && htmlBody[0] != "" {
 		message["html"] = htmlBody[0]
+		if strings.Contains(htmlBody[0], "cid:gc-banner") {
+			message["attachments"] = []map[string]any{{"filename": "gc-banner.png", "content_id": "gc-banner", "content": telegramBanner}}
+		}
 	}
 	payload, err := json.Marshal(message)
 	if err != nil {
@@ -209,7 +212,7 @@ func (a *app) verifyCode(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "验证码无效或已过期")
 		return
 	}
-	rows, e := tx.QueryContext(ctx, `SELECT id FROM orders WHERE email=? ORDER BY created_at DESC LIMIT 100 FOR UPDATE`, v.Email)
+	rows, e := tx.QueryContext(ctx, `SELECT id FROM orders WHERE email=? ORDER BY created_at DESC,id DESC LIMIT 100 FOR UPDATE`, v.Email)
 	if e != nil {
 		logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 		fail(w, 500, "查询失败")

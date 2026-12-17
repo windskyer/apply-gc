@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -39,9 +40,18 @@ func TestDeliveryMailIncludesHTMLAndPlainText(t *testing.T) {
 		t.Fatal(err)
 	}
 	mailClient = &http.Client{Transport: mailTransport(func(r *http.Request) (*http.Response, error) {
-		var payload struct{ Text, HTML string }
+		var payload struct {
+			Text, HTML  string
+			Attachments []struct {
+				ContentID string `json:"content_id"`
+				Content   []byte
+			}
+		}
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Fatal(err)
+		}
+		if len(payload.Attachments) != 1 || payload.Attachments[0].ContentID != "gc-banner" || !bytes.Equal(payload.Attachments[0].Content, telegramBanner) || !strings.Contains(payload.HTML, "cid:gc-banner") {
+			t.Fatal("missing shared notification banner")
 		}
 		if payload.Text != text || payload.HTML != html {
 			t.Fatal("missing multipart alternatives")
@@ -63,7 +73,7 @@ func TestVerificationMailTemplate(t *testing.T) {
 			t.Fatalf("missing %s", want)
 		}
 	}
-	if !strings.Contains(html, "GC") || !strings.Contains(html, "max-width:600px") || !strings.Contains(html, "letter-spacing:6px") {
+	if !strings.Contains(html, "cid:gc-banner") || !strings.Contains(html, "GC") || !strings.Contains(html, "max-width:600px") || !strings.Contains(html, "letter-spacing:6px") {
 		t.Fatal("verification template layout missing")
 	}
 	start := strings.Index(html, "display:none")

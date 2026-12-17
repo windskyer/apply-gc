@@ -95,6 +95,38 @@ func TestPurchaseTransaction(t *testing.T) {
 			t.Fatal("inventory missing product or leaked card")
 		}
 	}
+	listCards := func(product string) []cardSummary {
+		t.Helper()
+		w := httptest.NewRecorder()
+		a.adminCards(w, httptest.NewRequest("GET", "/api/admin/cards?page=1&product_id="+product, nil))
+		var page struct{ Cards []cardSummary }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || strings.Contains(w.Body.String(), "TEST-CARD") {
+			t.Fatal("invalid card listing")
+		}
+		return page.Cards
+	}
+	cardAction := func(handler http.HandlerFunc, id, product string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/api/admin/cards/", strings.NewReader(`{"product_id":"`+product+`"}`))
+		r.SetPathValue("id", id)
+		w := httptest.NewRecorder()
+		handler(w, r)
+		if w.Code != want {
+			t.Fatalf("card action status %d, want %d", w.Code, want)
+		}
+		return w.Body.String()
+	}
+	if _, e = db.ExecContext(ctx, "INSERT INTO gift_cards(product_id,ciphertext,fingerprint) VALUES('offline',?,?)", a.encrypt("DELETE-ME"), hash("DELETE-ME")); e != nil {
+		t.Fatal(e)
+	}
+	extra := listCards("offline")[0]
+	cardAction(a.deleteCard, extra.ID, "us25", 409)
+	cardAction(a.deleteCard, extra.ID, "offline", 200)
+	cardAction(a.deleteCard, extra.ID, "offline", 409)
+	firstCard := listCards("us25")[0]
+	if firstCard.Status != "available" || !strings.Contains(cardAction(a.revealCard, firstCard.ID, "us25", 200), "TEST-CARD") {
+		t.Fatal("card lookup failed")
+	}
 	checkInventory(1, 0, 0)
 	create := func() *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/api/orders", strings.NewReader(`{"product_id":"us25","email":"test@example.com","quantity":1}`))
@@ -106,6 +138,7 @@ func TestPurchaseTransaction(t *testing.T) {
 	if w.Code != 201 {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
 	}
+	cardAction(a.deleteCard, firstCard.ID, "us25", 409)
 	checkInventory(0, 1, 0)
 	var order map[string]string
 	json.Unmarshal(w.Body.Bytes(), &order)
@@ -127,21 +160,29 @@ func TestPurchaseTransaction(t *testing.T) {
 	sent, edited := 0, 0
 	telegramClient = &http.Client{Transport: mailTransport(func(req *http.Request) (*http.Response, error) {
 		var payload map[string]any
-		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+		if strings.HasSuffix(req.URL.Path, "/sendPhoto") {
+			if err := req.ParseMultipartForm(1 << 20); err != nil {
+				t.Fatal(err)
+			}
+			if len(req.MultipartForm.File["photo"]) != 1 || !strings.Contains(req.FormValue("reply_markup"), "gc:confirm:") {
+				t.Fatal("missing photo or keyboard")
+			}
+			payload = map[string]any{"text": req.FormValue("caption")}
+		} else if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
 			t.Fatal(err)
 		}
 		switch {
-		case strings.HasSuffix(req.URL.Path, "/sendMessage"):
+		case strings.HasSuffix(req.URL.Path, "/sendPhoto"):
 			sent++
 			if !strings.Contains(payload["text"].(string), order["id"]) {
 				t.Fatal("wrong notification order")
 			}
-		case strings.HasSuffix(req.URL.Path, "/editMessageText"):
+		case strings.HasSuffix(req.URL.Path, "/editMessageCaption"):
 			if payload["parse_mode"] != "HTML" {
 				t.Fatal("message edit missing HTML mode")
 			}
 			edited++
-			if !strings.Contains(payload["text"].(string), "已确认收款") || strings.Contains(payload["text"].(string), "TEST-CARD") {
+			if !strings.Contains(payload["caption"].(string), "已确认收款") || strings.Contains(payload["caption"].(string), "TEST-CARD") {
 				t.Fatal("incorrect confirmation message")
 			}
 			keyboard := payload["reply_markup"].(map[string]any)["inline_keyboard"].([]any)
@@ -164,6 +205,7 @@ func TestPurchaseTransaction(t *testing.T) {
 	callback.From.ID = 42
 	callback.Message.Chat.ID = -123
 	callback.Message.ID = 99
+	callback.Message.Photo = []json.RawMessage{json.RawMessage("{}")}
 	callback.Data = "gc:confirm:" + order["id"]
 	a.handleTelegramCallback(ctx, callback)
 	a.handleTelegramCallback(ctx, callback)
@@ -190,6 +232,7 @@ func TestPurchaseTransaction(t *testing.T) {
 	if w.Code != 200 || len(result.Cards) != 1 || result.Cards[0] != "TEST-CARD" {
 		t.Fatalf("delivery failed: %s", w.Body.String())
 	}
+	cardAction(a.deleteCard, firstCard.ID, "us25", 409)
 	checkInventory(0, 0, 1)
 	// Confirming payment must queue and email the assigned card, with retry and resend.
 	t.Setenv("RESEND_API_KEY", "test-key")
@@ -255,6 +298,15 @@ func TestPurchaseTransaction(t *testing.T) {
 	a.adminOrders(listed, httptest.NewRequest("GET", "/api/admin/orders", nil))
 	if listed.Code != 200 || strings.Contains(listed.Body.String(), order["id"]) {
 		t.Fatal("archived order still listed")
+	}
+	history := httptest.NewRecorder()
+	a.adminOrders(history, httptest.NewRequest("GET", "/api/admin/orders?include_archived=1", nil))
+	var entries []struct {
+		ID       string
+		Archived bool
+	}
+	if history.Code != 200 || json.Unmarshal(history.Body.Bytes(), &entries) != nil || len(entries) != 1 || entries[0].ID != order["id"] || !entries[0].Archived {
+		t.Fatal("archived order missing from history")
 	}
 	r.Header.Set("Authorization", "Bearer invalid")
 	w = httptest.NewRecorder()
