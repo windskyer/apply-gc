@@ -262,21 +262,20 @@ footer>a:last-child:active{background:var(--soft)}
 .reserve-label{font-weight:600;color:var(--green)}
 .reserve-options{margin:10px 0 14px;flex-wrap:wrap}
 .reserve-options .button{font-size:16px;gap:9px;min-height:44px;padding:7px 16px}
+.reserve-options .reserve-placeholder{background:#dce7dc;color:transparent;pointer-events:none}
 .reserve-options .button:hover{background:#174532}
 .reserve-picker a{font-size:13px;font-weight:600}
 .product-card[data-restock=true] .restock-link{padding:5px 9px;border-radius:6px;background:#e3f1e7}
 .product-card[data-restock=true]:hover .restock-link{background:var(--green);color:white}
-.mobile-reserve{display:none}
 @media(max-width:760px){
  .store-header{padding:14px 16px}
  .store-header nav{gap:14px;white-space:nowrap}
- .store-header .mobile-reserve{display:inline-flex;align-items:center;gap:4px;padding:8px 10px;border-radius:8px;background:var(--green);color:white;font-weight:600}
  .hero:has(.reserve-headline){padding:18px 0 12px}
  .hero .reserve-headline{font-size:clamp(28px,8vw,40px);line-height:1.25}
  .hero-copy:has(.reserve-headline) .eyebrow{margin-bottom:12px}
  .reserve-headline+p{font-size:14px;line-height:1.75;color:#58675e;margin:14px 0 20px}
  .reserve-picker{padding:16px;background:#edf3e9;border:1px solid #dfe8da;border-radius:14px;scroll-margin-top:12px}
- .reserve-picker:target{border-color:#82a58b}
+ .hero .mixed-headline{font-size:clamp(26px,7.6vw,40px)}
  .reserve-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0}
  .reserve-options .button{padding:8px 4px;font-size:15px;gap:5px}
  .reserve-picker a{display:flex;justify-content:center;min-height:32px}
@@ -286,15 +285,19 @@ footer>a:last-child:active{background:var(--soft)}
  .product-card[data-restock=true] .restock-link{padding:4px 6px;font-size:11px}
 }
 
-@media(max-width:420px){
- .store-header nav:has(.mobile-reserve) .nav-product{display:none}
- .store-header:has(.mobile-reserve) .brand-sub{display:none}
- .store-header:has(.mobile-reserve) .brand{gap:6px;font-size:20px}
- .store-header:has(.mobile-reserve) .brand-mark{width:34px;height:34px}
-}
 @media(max-width:360px){
  .store-header nav{gap:10px}
- .mobile-reserve svg,.reserve-options .button svg{display:none}
+ .reserve-options .button svg{display:none}
  .reserve-picker{padding:12px}
  .reserve-headline+p{font-size:13px}
+}
+
+.stock-skeleton{display:inline-block;vertical-align:middle;width:min(80%,18em);height:1em;border-radius:5px;background:#e1e9df}
+.stock-skeleton.stock-title{width:7em;max-width:100%}
+.reserve-label .stock-skeleton,.floating-tag .stock-skeleton{width:8em}
+.reserve-options .reserve-secondary{color:var(--green);background:#f5faf5;border-color:#9abda9}
+.reserve-options .reserve-secondary:hover{background:#dfeee3;border-color:var(--green)}
+@media(min-width:761px){
+ .hero .mixed-headline{font-size:clamp(32px,4.1vw,56px)}
+ .mixed-headline+p{margin:16px 0 20px}
 }
