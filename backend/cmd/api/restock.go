@@ -92,17 +92,16 @@ type restockNotice struct {
 func (n restockNotice) text() string {
 	total := n.price * int64(n.Quantity)
 	return fmt.Sprintf(`<b>🔔 补货预约 · 待跟进</b>
-🧾 预约编号  <code>R%d</code>
-🕒 %s（北京时间）
+🧾 预约编号: <code>R%d</code>
+🕒 预约时间: %s（北京时间）
 
-🎁 <b>%s</b>
-🏷 商品 ID  <code>%s</code>
-🎫 面额与数量  $%d × %d 张
-💵 参考单价  ¥%d.%02d
-💰 参考总价  <b>¥%d.%02d</b>
+🎁 商品: <b>%s</b>
+🏷 商品 ID: <code>%s</code>
+🎫 面额与数量: $%d × %d 张
+💵 参考单价: ¥%d.%02d
+💰 参考总价: <b>¥%d.%02d</b>
 
-📧 <b>客户邮箱</b>
-<code>%s</code>
+📧 <b>客户邮箱:</b> <code>%s</code>
 
 📌 <b>到货后请邮件通知客户下单</b>
 仅登记需求，未收款、未锁定库存。`, n.id, n.completedAt(), html.EscapeString(n.name), html.EscapeString(n.ProductID), n.face, n.Quantity, n.price/100, n.price%100, total/100, total%100, html.EscapeString(n.Email))

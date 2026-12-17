@@ -247,3 +247,28 @@ footer>a:last-child:active{background:var(--soft)}
 .restock-link{display:inline-flex;align-items:center;gap:4px;color:var(--green);font-size:12px;font-weight:600}
 .restock-note,.restock-success p{font-size:12px;line-height:1.8;color:#58675e;margin:16px 0}
 .restock-success{text-align:center;color:var(--green)}
+.progress-form{max-height:calc(100dvh - 40px);overflow:auto;gap:14px;overflow-wrap:anywhere}
+.progress-form .order-notice{margin:0}
+.reservation-table td{overflow-wrap:anywhere;max-width:240px}
+@media(max-width:760px){
+ .table-scroll .reservation-table tr{grid-template-columns:minmax(0,1fr) auto}
+ .reservation-table td:nth-child(2),.reservation-table td:nth-child(3){grid-column:1/-1}
+ .reservation-table td:nth-child(4){grid-column:2;grid-row:1}
+ .reservation-table td:nth-child(5)::before{content:"进度邮件 · ";color:var(--muted)}
+}
+
+.hero .reserve-headline{font-size:clamp(36px,4.5vw,60px);letter-spacing:-.045em}
+.reserve-label,.reserve-options{display:flex;align-items:center;gap:8px}
+.reserve-label{font-weight:600;color:var(--green)}
+.reserve-options{margin:10px 0 14px;flex-wrap:wrap}
+.reserve-options .button{font-size:16px;gap:9px;min-height:44px;padding:7px 16px}
+.reserve-options .button:hover{background:#174532}
+.reserve-picker a{font-size:13px;font-weight:600}
+.product-card[data-restock=true] .restock-link{padding:5px 9px;border-radius:6px;background:#e3f1e7}
+.product-card[data-restock=true]:hover .restock-link{background:var(--green);color:white}
+@media(max-width:760px){
+ .hero .reserve-headline{font-size:clamp(29px,9vw,44px)}
+ .reserve-options .button{padding:7px 12px;font-size:15px}
+ .product-card[data-restock=true] .product-bottom{flex-wrap:wrap;gap:6px}
+ .product-card[data-restock=true] .restock-link{padding:4px 6px;font-size:11px}
+}

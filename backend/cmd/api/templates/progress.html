@@ -1,0 +1,8 @@
+{{define "progress"}}{{template "header" .}}
+<div style="padding:18px;background:#f0f5ec;color:#245e47;border-radius:12px;line-height:1.9">
+<strong>预约编号 · R{{.ID}}</strong><br>{{.Product}} × {{.Quantity}} 张<br>
+<span style="font-size:13px">更新时间 · {{.Time}}（北京时间）</span></div>
+{{if .Estimate}}<h2 style="font-size:16px;">预计到货时间</h2><strong style="color:#245e47;">{{.Estimate}}（北京时间）</strong>{{end}}
+{{if .Note}}<h2 style="font-size:16px;">商家留言</h2><div style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;">{{.Note}}</div>{{end}}
+<p style="font-size:12px;color:#58675e;">如需咨询，请向商家提供预约编号。请勿通过邮件发送密码或验证码。</p>
+{{template "footer" .}}{{end}}

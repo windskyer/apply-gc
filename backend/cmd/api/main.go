@@ -707,6 +707,8 @@ func main() {
 	mux.HandleFunc("POST /api/admin/cards/{id}/reveal", a.adminOnly(a.revealCard))
 	mux.HandleFunc("POST /api/admin/cards/{id}/delete", a.adminOnly(a.deleteCard))
 	mux.HandleFunc("POST /api/admin/cards", a.adminOnly(a.importCards))
+	mux.HandleFunc("GET /api/admin/reservations", a.adminOnly(a.reservations))
+	mux.HandleFunc("POST /api/admin/reservations/{id}", a.adminOnly(a.updateReservation))
 	mux.HandleFunc("GET /api/admin/orders", a.adminOnly(a.adminOrders))
 	mux.HandleFunc("POST /api/admin/orders/{id}/send-mail", a.adminOnly(a.resendOrderMail))
 	mux.HandleFunc("POST /api/admin/orders/{id}/delete", a.adminOnly(a.deleteOrder))
@@ -738,6 +740,7 @@ func main() {
 		go restockWorker(ctx, "telegram", a.sendRestock)
 	}
 	if mailConfigured() {
+		go restockWorker(ctx, "progress", a.sendProgress)
 		go restockWorker(ctx, "email", a.sendRestockMail)
 	}
 	go a.telegramPoll(ctx)

@@ -85,3 +85,17 @@ CREATE TABLE IF NOT EXISTS restock_mail_queue (
  FOREIGN KEY (request_id) REFERENCES restock_requests(id),
  INDEX restock_mail_due(next_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS restock_progress (
+ request_id BIGINT PRIMARY KEY,
+ revision INT NOT NULL,
+ stage VARCHAR(16) NOT NULL,
+ eta VARCHAR(16) NOT NULL,
+ note VARCHAR(300) NOT NULL,
+ updated_at DATETIME(6) NOT NULL,
+ next_at DATETIME(6) NULL,
+ attempts INT NOT NULL DEFAULT 0,
+ sent_at DATETIME(6) NULL,
+ FOREIGN KEY (request_id) REFERENCES restock_requests(id),
+ INDEX progress_due(next_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

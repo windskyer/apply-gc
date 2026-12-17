@@ -141,15 +141,15 @@ func telegramOrderText(id, name, email string, amount int64, status string, acto
 		detail = "📦 <b>库存已释放</b>\n订单未通过审核，未发放兑换码。"
 	}
 	text := fmt.Sprintf(`<b>%s · GC</b>
-💰 订单金额  <b>¥ %d.%02d</b>
+💰 订单金额: <b>¥ %d.%02d</b>
 
-🧾 订单号  <code>%s</code>
-🎁 商品  %s
-📧 邮箱  <code>%s</code>
+🧾 订单号: <code>%s</code>
+🎁 商品: %s
+📧 邮箱: <code>%s</code>
 
 %s`, title, amount/100, amount%100, html.EscapeString(id), html.EscapeString(name), html.EscapeString(email), detail)
 	if actor != 0 {
-		text += fmt.Sprintf("\n\n👤 处理人  <code>%d</code>", actor)
+		text += fmt.Sprintf("\n\n👤 处理人: <code>%d</code>", actor)
 	}
 	return text
 }
