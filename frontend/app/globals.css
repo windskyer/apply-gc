@@ -223,3 +223,6 @@ footer>a:last-child:active{background:var(--soft)}
 .product-card:disabled{opacity:1;background:#fcfdfa}
 .product-card:disabled>:not(.product-top),.product-card:disabled .stock{opacity:.48}
 .apple-mark{display:block;flex:none;object-fit:contain}
+
+.card-hold{font-variant-numeric:tabular-nums;white-space:nowrap}
+.card-hold small,.card-hold time{display:block;color:#616c64;font-size:11px;line-height:1.5}
