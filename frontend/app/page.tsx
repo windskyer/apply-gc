@@ -174,8 +174,8 @@ function Store() {
   return <><header className="store-header"><Brand/><nav aria-label="商城导航">
       <a href="#shop" aria-label="选购礼品卡" title="选购礼品卡"><ShoppingBag size={18} aria-hidden="true"/><span>选购礼品卡</span></a>
       <a href="#lookup" aria-label="查询订单" title="查询订单"><Search size={18} aria-hidden="true"/><span>查询订单</span></a>
-      <ShareButton/>
       <a href="#guide" aria-label="购买指南" title="购买指南"><BookOpen size={18} aria-hidden="true"/><span>购买指南</span></a>
+      <ShareButton/>
     </nav></header>
     <main className="store-main"><section className="gift-hero" aria-labelledby="gift-heading">
       <div className="eyebrow">APPLE GIFT CARD · US</div>
