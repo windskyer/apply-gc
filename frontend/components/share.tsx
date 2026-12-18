@@ -8,10 +8,18 @@ import type { Product } from '@/lib/api';
 function shareURL(channel: string, product?: Product) {
   const url = new URL('/', location.origin);
   if (product) url.searchParams.set('gift', product.id);
+  if (channel === 'telegram') return url.href;
   url.searchParams.set('utm_source', channel);
   url.searchParams.set('utm_medium', 'referral');
   url.searchParams.set('utm_campaign', 'gift_share');
   return url.href;
+}
+
+function telegramShareLink(product?: Product) {
+  // Encode spaces as %20 so Telegram clients don't display literal plus signs.
+  const url = encodeURIComponent(shareURL('telegram', product));
+  const caption = product ? encodeURIComponent(`🎁 面额 ${product.face_usd} 美元`) : '';
+  return `https://t.me/share/url?url=${url}${caption ? '&text=' + caption : ''}`;
 }
 
 export function ShareButton({ product }: { product?: Product }) {
@@ -34,9 +42,7 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
   const title = product ? `Apple 美区 $${product.face_usd} 礼品卡` : 'Apple 美区礼品卡';
   const text = `${title} · 微信付款，人工核实后交付兑换码。`;
   const url = shareURL('copy', product);
-  const telegram = new URL('https://t.me/share/url');
-  telegram.searchParams.set('url', shareURL('telegram', product));
-  telegram.searchParams.set('text', text);
+  const telegram = telegramShareLink(product);
 
   useEffect(() => {
     const el = dialog.current!;
@@ -107,7 +113,7 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
         <button type="button" className="button primary" onClick={copy}><Link2 size={16}/>复制链接</button>
         {poster && <a className="button secondary" download="GC-礼品卡.png" href={poster}><Download size={16}/>保存海报</a>}
         {typeof navigator.share === 'function' && <button type="button" className="button secondary" onClick={share}><Share2 size={16}/>系统分享</button>}
-        <a className="button secondary" href={telegram.href} target="_blank" rel="noopener noreferrer"><Send size={16}/>Telegram</a>
+        <a className="button secondary" href={telegram} target="_blank" rel="noopener noreferrer"><Send size={16}/>Telegram</a>
       </div>
       <input aria-label="分享链接" readOnly ref={link} value={url} onFocus={e => e.target.select()}/>
       <p role="status">{status || '仅分享公开页面，不包含订单或兑换码。'}</p>
