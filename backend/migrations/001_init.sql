@@ -99,3 +99,28 @@ CREATE TABLE IF NOT EXISTS restock_progress (
  FOREIGN KEY (request_id) REFERENCES restock_requests(id),
  INDEX progress_due(next_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS refunds (
+ order_id VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+ amount_cents BIGINT NOT NULL,
+ reason VARCHAR(300) NOT NULL,
+ decision VARCHAR(300) NOT NULL DEFAULT '',
+ reference VARCHAR(64) CHARACTER SET ascii UNIQUE,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ reviewed_at DATETIME(6),
+ refunded_at DATETIME(6),
+ FOREIGN KEY (order_id) REFERENCES orders(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS telegram_messages (
+ chat_id VARCHAR(64) CHARACTER SET ascii NOT NULL,
+ message_id BIGINT NOT NULL,
+ order_id VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ photo BOOLEAN NOT NULL,
+ is_refund BOOLEAN NOT NULL,
+ revision BIGINT NOT NULL DEFAULT 0,
+ next_at DATETIME(6) NULL,
+ PRIMARY KEY(chat_id,message_id),
+ INDEX pending_edits(chat_id,next_at),
+ FOREIGN KEY(order_id) REFERENCES orders(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

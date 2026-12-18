@@ -4,7 +4,7 @@ import { useAutoRefresh } from '@/lib/use-auto-refresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, ArrowLeft, ArrowRight, Check, ReceiptText, ChevronDown, CreditCard, Gift, Mail, PackageCheck, RefreshCw, Search, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { Brand, Footer } from '@/components/brand';
-import { Access, Order, Product, api, date, deliveryStatus, message, money, status } from '@/lib/api';
+import { refundLabel, refundBlocked, Access, Order, Product, api, date, deliveryStatus, message, money, status } from '@/lib/api';
 
 function AppleMark({ size = 35 }: { size?: number }) {
   return <img className="apple-mark" src="/apple-rainbow.svg" width={Math.round(size * 0.8)} height={size} alt=""/>;
@@ -153,7 +153,8 @@ function Store() {
   async function run(key: string, action: () => Promise<void>) { setBusy(key); setNotice(''); try { await action(); } catch (e) { setNotice(message(e)); } finally { setBusy(''); } }
   function open(access: Access) { accessRef.current = access.id; setOrder(null); setQrFailed(false); setNotice(''); setCurrent(access); setCode(''); }
   const delivered = !!order?.cards?.length;
-  const compact = delivered || order?.payment_status === 'review';
+  const frozen = refundBlocked(order?.refund_status || "");
+  const compact = frozen || delivered || order?.payment_status === 'review';
   const refreshButton = <button className="button secondary" disabled={!!busy} onClick={() => current && void run('refresh', () => refresh(current))}><RefreshCw size={15}/>刷新状态</button>;
   const lookupNote = <p className="field-note">关闭窗口后，可使用购买邮箱接收验证码，再次查询订单。</p>;
   return <><header className="store-header"><Brand/><nav>
@@ -213,10 +214,28 @@ function Store() {
         </div>
       </div>}
       {notice && <p className="order-notice" role="status">{notice}</p>}{order ? <><div className={compact ? 'order-layout compact-order' : 'order-layout'}><div className="order-summary"><div className="checkout-heading"><div><div className="eyebrow">YOUR ORDER</div><h2 id="order-title">你的订单</h2>{found && <button type="button" className="text-button" disabled={busy === 'paid'} onClick={closeOrder}><ArrowLeft size={15}/>返回订单列表</button>}</div><button type="button" autoFocus className="checkout-close" aria-label="关闭订单详情" disabled={busy === 'paid'} onClick={closeOrder}><X size={20}/></button></div><span className={`badge order-status ${order.payment_status} ${urgency}`}>{
-  order.payment_status === 'pending' ? (counting ? '待付款' : '已过期') :
+  frozen ? refundLabel(order.refund_status) : order.payment_status === 'pending' ? (counting ? '待付款' : '已过期') :
   order.payment_status === 'review' ? '付款待核实' :
   order.delivery_status === 'pending' ? status(order.payment_status) : deliveryStatus(order.delivery_status)
-}{counting && order.payment_status === 'pending' && <span style={{fontVariantNumeric: 'tabular-nums'}}>　付款剩余 {countdown}</span>}</span><dl className="order-details"><dt>订单号</dt><dd>{order.id}</dd><dt>商品</dt><dd>{order.product} × {order.quantity}</dd><dt>接收邮箱</dt><dd>{order.email}</dd><dt>{delivered ? '实付金额' : '应付金额'}</dt><dd><strong>¥ {money(order.amount_cents)}</strong></dd> {order.payment_status === 'review' ? <><dt>库存预留</dt><dd>{counting ? `剩余 ${countdown}` : '预留期已结束'}</dd></> : !delivered && <><dt>付款截止</dt><dd>{date(order.expires_at)}（北京时间）</dd></>}</dl>{!compact && <>{refreshButton}{lookupNote}</>}</div><div className="payment-box">{order.payment_status === 'pending' && counting ? <><h3>微信扫码付款</h3>{!qrFailed && /^\/qr\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(order.payment_qr) ? <img className="payment-qr" onError={() => setQrFailed(true)} src={order.payment_qr} alt="此订单的微信收款码"/> : <p>收款码暂不可用，请联系商家。</p>}<p>付款金额 ¥ {money(order.amount_cents)}<br/>付款时请备注以下订单号，核实后发卡。</p><div className="payment-order-number"><span>订单号 / 付款备注</span><code>{order.id}</code><button type="button" className="button secondary" disabled={!!busy} onClick={() => void run('copy-order', async () => { await navigator.clipboard.writeText(order.id); setNotice('订单号已复制，可粘贴到付款备注'); })}>{busy === 'copy-order' ? '正在复制…' : '复制订单号'}</button></div><button className="button primary" disabled={!!busy} onClick={() => current && void run('paid', async () => { await api(`/api/orders/${encodeURIComponent(current.id)}/paid-notice`, {}, current.access_token); await refresh(current); })}>{busy === 'paid' ? '正在提交…' : '我已付款，通知商家'}</button></> : order.cards?.length ? <><PackageCheck size={30}/><h3>兑换码已交付</h3>{order.cards.map((card, i) => <div className="code-row" key={i}><code>{card}</code><button className="text-button" onClick={() => void run('copy', async () => { await navigator.clipboard.writeText(card); setNotice('兑换码已复制'); })}>复制</button></div>)}{refreshButton}</> : order.payment_status === 'review' ? <div className="review-wait">
+}{counting && order.payment_status === 'pending' && <span style={{fontVariantNumeric: 'tabular-nums'}}>　付款剩余 {countdown}</span>}</span><dl className="order-details"><dt>订单号</dt><dd>{order.id}</dd><dt>商品</dt><dd>{order.product} × {order.quantity}</dd><dt>接收邮箱</dt><dd>{order.email}</dd><dt>{delivered ? '实付金额' : '应付金额'}</dt><dd><strong>¥ {money(order.amount_cents)}</strong></dd> {frozen ? null : order.payment_status === 'review' ? <><dt>库存预留</dt><dd>{counting ? `剩余 ${countdown}` : '预留期已结束'}</dd></> : !delivered && <><dt>付款截止</dt><dd>{date(order.expires_at)}（北京时间）</dd></>}</dl>
+ {order.refund_status === 'rejected' && <p className="refund-note">退款未通过 · {order.refund_decision}</p>}
+ {order.refund_status === 'none' && ['review','confirmed'].includes(order.payment_status) && (
+ found ? <details className="refund-note"><summary>申请全额退款</summary>
+ <form className="stack-form" onSubmit={e=>{
+ e.preventDefault();
+ const data=new FormData(e.currentTarget);
+ const reason=[data.get('category'),String(data.get('detail')).trim()].filter(Boolean).join(' · ');
+ if(!confirm('提交全额退款申请？审核期间暂停发卡和查看兑换码，每笔订单只能申请一次。'))return;
+ void run('refund',async()=>{
+ await api('/api/orders/'+current.id+'/refund',{reason},current.access_token);
+ await refresh(current);
+ });
+ }}>
+ <select aria-label="退款原因" name="category" required defaultValue=""><option value="" disabled>选择退款原因</option><option>购买有误</option><option>兑换码无法使用</option><option>等待时间过长</option><option>其他</option></select>
+ <input name="detail" aria-label="补充说明" maxLength={270} placeholder="补充说明（请勿填写卡密）"/>
+ <button disabled={!!busy} className="button secondary">提交申请 ¥{money(order.amount_cents)}</button>
+ </form></details> : <p className="refund-note">如需退款，请通过「查询订单」验证购买邮箱后申请。</p>)}
+ {!compact && <>{refreshButton}{lookupNote}</>}</div><div className="payment-box">{frozen ? <><h3>{refundLabel(order.refund_status)}</h3><p>{order.refund_status==='refunded'?'请核对微信账单。':'已暂停发卡和兑换码查看，请勿重复付款。'}</p>{refreshButton}</> : order.payment_status === 'pending' && counting ? <><h3>微信扫码付款</h3>{!qrFailed && /^\/qr\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(order.payment_qr) ? <img className="payment-qr" onError={() => setQrFailed(true)} src={order.payment_qr} alt="此订单的微信收款码"/> : <p>收款码暂不可用，请联系商家。</p>}<p>付款金额 ¥ {money(order.amount_cents)}<br/>付款时请备注以下订单号，核实后发卡。</p><div className="payment-order-number"><span>订单号 / 付款备注</span><code>{order.id}</code><button type="button" className="button secondary" disabled={!!busy} onClick={() => void run('copy-order', async () => { await navigator.clipboard.writeText(order.id); setNotice('订单号已复制，可粘贴到付款备注'); })}>{busy === 'copy-order' ? '正在复制…' : '复制订单号'}</button></div><button className="button primary" disabled={!!busy} onClick={() => current && void run('paid', async () => { await api(`/api/orders/${encodeURIComponent(current.id)}/paid-notice`, {}, current.access_token); await refresh(current); })}>{busy === 'paid' ? '正在提交…' : '我已付款，通知商家'}</button></> : order.cards?.length ? <><PackageCheck size={30}/><h3>兑换码已交付</h3>{order.cards.map((card, i) => <div className="code-row" key={i}><code>{card}</code><button className="text-button" onClick={() => void run('copy', async () => { await navigator.clipboard.writeText(card); setNotice('兑换码已复制'); })}>复制</button></div>)}{refreshButton}</> : order.payment_status === 'review' ? <div className="review-wait">
   <h3>付款核实中</h3>
   {waited !== null && <div className="elapsed">已等待 <strong>{duration(waited)}</strong></div>}
   {!counting || (waited !== null && waited >= 900)

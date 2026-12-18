@@ -55,6 +55,14 @@ func (a *app) telegramCall(ctx context.Context, method string, payload any, resu
 }
 
 func (a *app) sendTelegramCard(ctx context.Context, payload map[string]any) error {
+	return a.sendCard(ctx, payload, nil)
+}
+func (a *app) sendCard(ctx context.Context, payload map[string]any, result *sentMessage) error {
+	var target any
+	if result != nil {
+		target = result
+		result.Photo = true
+	}
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	fields := map[string]string{"chat_id": payload["chat_id"].(string), "caption": payload["text"].(string), "parse_mode": "HTML"}
@@ -80,10 +88,13 @@ func (a *app) sendTelegramCard(ctx context.Context, payload map[string]any) erro
 	if err = form.Close(); err != nil {
 		return err
 	}
-	err = a.telegramRequest(ctx, "sendPhoto", form.FormDataContentType(), body.Bytes(), nil)
+	err = a.telegramRequest(ctx, "sendPhoto", form.FormDataContentType(), body.Bytes(), target)
 	// Retry as text only on a definitive rejection, never on an ambiguous timeout.
 	if errors.Is(err, errPhotoRejected) {
-		return a.telegramCall(ctx, "sendMessage", payload, nil)
+		if result != nil {
+			result.Photo = false
+		}
+		return a.telegramCall(ctx, "sendMessage", payload, target)
 	}
 	return err
 }
@@ -163,6 +174,25 @@ func (a *app) handleTelegramCallback(ctx context.Context, c telegramCallback) {
 			slog.Error("telegram_callback.answer_failed", "error", err)
 		}
 	}
+	if parts := strings.Split(c.Data, ":"); len(parts) == 3 && parts[0] == "rf" {
+		if !a.admins[c.From.ID] || strconv.FormatInt(c.Message.Chat.ID, 10) != a.chat || !validOrderID(parts[2]) || (parts[1] != "approved" && parts[1] != "rejected") {
+			answer("无权操作或按钮失效")
+			return
+		}
+		v := refundChange{Action: parts[1]}
+		msg := "已同意，请在微信退款后到后台登记流水号"
+		if v.Action == "rejected" {
+			v.Detail = "未核实到对应微信收款，请联系商家核对。"
+			msg = "已驳回退款申请"
+		}
+		defer a.trackCallback(ctx, c, parts[2], true)
+		if err := a.changeRefund(ctx, parts[2], v, "", c.From.ID); err != nil {
+			answer("处理失败，请到后台核对状态")
+			return
+		}
+		answer(msg)
+		return
+	}
 	v, authorized := a.callbackReview(c)
 	if !authorized {
 		slog.Warn("telegram_callback.denied", "actor", c.From.ID)
@@ -170,33 +200,13 @@ func (a *app) handleTelegramCallback(ctx context.Context, c telegramCallback) {
 		return
 	}
 	// Answer before editing the message so Telegram stops the button spinner.
+	defer a.trackCallback(ctx, c, v.OrderID, false)
 	if err := a.review(ctx, v); err != nil {
 		slog.Error("telegram_callback.review_failed", "order_id", v.OrderID, "error", err)
 		answer("⚠️ 处理未完成，请核对订单状态后重试")
 		return
 	}
 	answer("✅ 订单已处理，正在更新消息")
-	var name, email, status string
-	var amount int64
-	var actor int64
-	err := a.db.QueryRowContext(ctx, `SELECT p.name,o.email,o.amount_cents,o.payment_status,COALESCE(o.reviewed_by,0) FROM orders o JOIN products p ON p.id=o.product_id WHERE o.id=?`, v.OrderID).Scan(&name, &email, &amount, &status, &actor)
-	if err != nil {
-		slog.Error("telegram_callback.read_failed", "order_id", v.OrderID, "error", err)
-		return
-	}
-	text := telegramOrderText(v.OrderID, name, email, amount, status, actor, mailConfigured())
-	if c.Message.ID == 0 {
-		slog.Warn("telegram_callback.message_missing", "order_id", v.OrderID)
-		return
-	}
-	method, field := "editMessageText", "text"
-	if len(c.Message.Photo) > 0 {
-		method, field = "editMessageCaption", "caption"
-	}
-	err = a.telegramCall(ctx, method, map[string]any{"chat_id": c.Message.Chat.ID, "message_id": c.Message.ID, "parse_mode": "HTML", field: text, "reply_markup": map[string]any{"inline_keyboard": [][]any{}}}, nil)
-	if err != nil && !strings.Contains(err.Error(), "message is not modified") {
-		slog.Error("telegram_callback.edit_failed", "order_id", v.OrderID, "error", err)
-	}
 }
 
 func (a *app) telegramPoll(ctx context.Context) {

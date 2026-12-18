@@ -65,8 +65,8 @@ func (a *app) resendOrderMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	var payment, delivery string
-	err = tx.QueryRowContext(ctx, `SELECT payment_status,delivery_status FROM orders WHERE id=? FOR UPDATE`, id).Scan(&payment, &delivery)
+	var payment, delivery, refund string
+	err = tx.QueryRowContext(ctx, `SELECT payment_status,delivery_status,refund_status FROM orders WHERE id=? FOR UPDATE`, id).Scan(&payment, &delivery, &refund)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "订单不存在")
 		return
@@ -74,6 +74,10 @@ func (a *app) resendOrderMail(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		logger.Error("mail.requeue_failed", "error", err)
 		fail(w, 500, "提交失败")
+		return
+	}
+	if refundBlocked(refund) {
+		fail(w, 409, "退款订单不能补发")
 		return
 	}
 	if payment != "confirmed" || delivery != "delivered" {

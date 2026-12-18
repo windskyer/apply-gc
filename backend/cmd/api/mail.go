@@ -239,7 +239,7 @@ func (a *app) verifyCode(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]string{}
 	for _, id := range ids {
 		token := random()
-		if _, e = tx.ExecContext(ctx, `UPDATE orders SET token_hash=? WHERE id=?`, hash(token), id); e != nil {
+		if _, e = tx.ExecContext(ctx, `UPDATE orders SET verified_at=UTC_TIMESTAMP(6),token_hash=? WHERE id=?`, hash(token), id); e != nil {
 			logging.From(r.Context()).Error("mail.operation_failed", "error", e)
 			fail(w, 500, "查询失败")
 			return
@@ -273,7 +273,7 @@ func (a *app) sendMailJob(ctx context.Context) {
 	var id, email, product string
 	var quantity int
 	var amount int64
-	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email,j.attempts,p.name,o.quantity,o.amount_cents FROM jobs j JOIN orders o ON o.id=j.order_id JOIN products p ON p.id=o.product_id WHERE j.kind='mail' AND o.payment_status='confirmed' AND o.delivery_status='delivered' AND NOT j.done AND j.next_at<=now() ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email, &attempts, &product, &quantity, &amount)
+	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email,j.attempts,p.name,o.quantity,o.amount_cents FROM jobs j JOIN orders o ON o.id=j.order_id JOIN products p ON p.id=o.product_id WHERE j.kind='mail' AND o.refund_status IN ('none','rejected') AND o.payment_status='confirmed' AND o.delivery_status='delivered' AND NOT j.done AND j.next_at<=now() ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email, &attempts, &product, &quantity, &amount)
 	if errors.Is(e, sql.ErrNoRows) {
 		return
 	}

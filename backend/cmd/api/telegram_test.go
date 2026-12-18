@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTelegramCallbackAuthorization(t *testing.T) {
@@ -170,5 +172,50 @@ func TestTelegramPhotoFallback(t *testing.T) {
 	err := a.sendTelegramCard(context.Background(), telegramOrderPayload("123", "ABC123", "Apple", "buyer@example.com", 14000))
 	if err != nil || calls != 2 {
 		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}
+
+func TestTelegramSyncPayload(t *testing.T) {
+	for _, tc := range []struct {
+		payment, refund string
+		card, buttons   bool
+		want            string
+	}{
+		{"confirmed", "none", false, false, "已确认收款"},
+		{"rejected", "none", false, false, "未确认收款"},
+		{"review", "pending", false, false, "退款审核中"},
+		{"confirmed", "approved", true, false, "人工退款"},
+		{"confirmed", "refunded", false, false, "已全额退款"},
+		{"confirmed", "refunded", true, false, "已全额退款"},
+		{"review", "rejected", true, false, "已驳回"},
+		{"review", "rejected", false, true, "待核实收款"},
+	} {
+		for _, photo := range []bool{false, true} {
+			e := telegramEdit{sentMessage: sentMessage{ID: 23, Photo: photo}, id: "ABC123", payment: tc.payment, refund: tc.refund, refundCard: tc.card}
+			method, p := e.payload("-123")
+			wantMethod, key := "editMessageText", "text"
+			if photo {
+				wantMethod, key = "editMessageCaption", "caption"
+			}
+			if method != wantMethod || !strings.Contains(p[key].(string), tc.want) || p["message_id"] != int64(23) {
+				t.Errorf("bad edit %v", p)
+			}
+			markup, _ := json.Marshal(p["reply_markup"])
+			if strings.Contains(string(markup), "gc:confirm:") != tc.buttons {
+				t.Errorf("wrong buttons %s", markup)
+			}
+		}
+	}
+}
+
+func TestTelegramEditSource(t *testing.T) {
+	e := telegramEdit{id: "ABC123", payment: "confirmed", refund: "none", at: sql.NullTime{Valid: true, Time: time.Date(2026, 12, 18, 18, 0, 0, 0, time.UTC)}}
+	for actor, source := range map[int64]string{0: "管理后台", 42: "Telegram"} {
+		e.actor = actor
+		_, p := e.payload("123")
+		text := p["text"].(string)
+		if !strings.Contains(text, "操作来源："+source) || !strings.Contains(text, "2026-12-19 02:00:00") {
+			t.Fatal(text)
+		}
 	}
 }

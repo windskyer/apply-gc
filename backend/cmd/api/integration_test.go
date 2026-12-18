@@ -7,6 +7,7 @@ import (
 	"crypto/cipher"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"github.com/go-sql-driver/mysql"
 	"io"
 	"net/http"
@@ -158,6 +159,7 @@ func TestPurchaseTransaction(t *testing.T) {
 	a.bot, a.chat = "test-token", "-123"
 	a.admins = map[int64]bool{42: true}
 	sent, edited := 0, 0
+	failFirstEdit := true
 	telegramClient = &http.Client{Transport: mailTransport(func(req *http.Request) (*http.Response, error) {
 		var payload map[string]any
 		if strings.HasSuffix(req.URL.Path, "/sendPhoto") {
@@ -177,8 +179,13 @@ func TestPurchaseTransaction(t *testing.T) {
 			if !strings.Contains(payload["text"].(string), order["id"]) {
 				t.Fatal("wrong notification order")
 			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"ok":true,"result":{"message_id":%d}}`, sent)))}, nil
 		case strings.HasSuffix(req.URL.Path, "/editMessageCaption"):
-			if payload["parse_mode"] != "HTML" {
+			if failFirstEdit {
+				failFirstEdit = false
+				return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(`{"ok":false,"error_code":503}`))}, nil
+			}
+			if payload["parse_mode"] != "HTML" || !strings.Contains(payload["caption"].(string), "管理后台") {
 				t.Fatal("message edit missing HTML mode")
 			}
 			edited++
@@ -213,6 +220,29 @@ func TestPurchaseTransaction(t *testing.T) {
 			t.Fatalf("reminder %d: total messages=%d", i+1, sent)
 		}
 	}
+	adminResult := httptest.NewRecorder()
+	a.reviewHTTP(adminResult, httptest.NewRequest("POST", "/", strings.NewReader(fmt.Sprintf(`{"order_id":"%s","action":"confirm","actor":42}`, order["id"]))))
+	if adminResult.Code != 200 {
+		t.Fatal(adminResult.Body.String())
+	}
+	if !a.syncNext(ctx) {
+		t.Fatal("missing first edit")
+	}
+	var retries int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM telegram_messages WHERE order_id=? AND next_at>UTC_TIMESTAMP(6)`, order["id"]).Scan(&retries); err != nil || retries != 1 {
+		t.Fatal("failed edit not scheduled", err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE telegram_messages SET next_at=UTC_TIMESTAMP(6) WHERE order_id=? AND next_at>UTC_TIMESTAMP(6)`, order["id"]); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if !a.syncNext(ctx) {
+			t.Fatal("missing payment edit", i)
+		}
+	}
+	if edited != 3 || a.syncNext(ctx) {
+		t.Fatal("expected original and both reminders to be edited")
+	}
 	var callback telegramCallback
 	callback.ID = "test-callback"
 	callback.From.ID = 42
@@ -222,7 +252,7 @@ func TestPurchaseTransaction(t *testing.T) {
 	callback.Data = "gc:confirm:" + order["id"]
 	a.handleTelegramCallback(ctx, callback)
 	a.handleTelegramCallback(ctx, callback)
-	if edited != 2 {
+	if !a.syncNext(ctx) || edited != 4 || a.syncNext(ctx) {
 		t.Fatalf("message updates=%d", edited)
 	}
 	if err := a.review(ctx, review{OrderID: order["id"], Action: "reject", Actor: 42}); err == nil {
@@ -326,6 +356,11 @@ func TestPurchaseTransaction(t *testing.T) {
 	a.order(w, r)
 	if w.Code != 404 {
 		t.Fatal("unauthorized card disclosure")
+	}
+	deliveredID := order["id"]
+	request := refundChange{"pending", "购买有误"}
+	if err := a.changeRefund(ctx, deliveredID, request, hash(order["access_token"]), 0); err != verifyRefund {
+		t.Fatalf("unverified refund: %v", err)
 	}
 	// Rejected reviews and expired unpaid orders both release their reserved cards.
 	if _, e = db.ExecContext(ctx, `INSERT INTO gift_cards(product_id,ciphertext,fingerprint) VALUES('us25',?,?)`, a.encrypt("SECOND-CARD"), hash("SECOND-CARD")); e != nil {
@@ -459,4 +494,35 @@ func TestPurchaseTransaction(t *testing.T) {
 		}
 	}
 
+	var verifiedToken string
+	for _, access := range accesses {
+		if access["id"] == deliveredID {
+			verifiedToken = access["access_token"]
+		}
+	}
+	if err := a.changeRefund(ctx, deliveredID, request, hash(verifiedToken), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.changeRefund(ctx, deliveredID, request, hash(verifiedToken), 0); err != invalidRefund {
+		t.Fatalf("duplicate refund: %v", err)
+	}
+	if err := a.review(ctx, review{OrderID: deliveredID, Action: "confirm", Actor: 1}); err == nil {
+		t.Fatal("refund did not block payment review")
+	}
+	for _, step := range []refundChange{{"approved", ""}, {"refunded", "WX123456"}} {
+		if err := a.changeRefund(ctx, deliveredID, step, "", 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM gift_cards WHERE order_id=?`, deliveredID).Scan(&count); err != nil || count != 1 {
+		t.Fatal("refunded card was recycled", err)
+	}
+	r = httptest.NewRequest("GET", "/", nil)
+	r.SetPathValue("id", deliveredID)
+	r.Header.Set("Authorization", "Bearer "+verifiedToken)
+	w = httptest.NewRecorder()
+	a.order(w, r)
+	if w.Code != 200 || strings.Contains(w.Body.String(), "TEST-CARD") || !strings.Contains(w.Body.String(), `"refund_status":"refunded"`) {
+		t.Fatal("unsafe refund response", w.Body.String())
+	}
 }

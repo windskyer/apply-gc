@@ -289,19 +289,19 @@ func (a *app) order(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "订单不存在或访问凭证无效")
 		return
 	}
-	var email, payment, delivery, name, qr string
+	var email, payment, delivery, name, qr, refund, decision string
 	var amount int64
 	var q int
 	var expiry time.Time
 	var reviewStarted *time.Time
-	e := a.db.QueryRowContext(r.Context(), `SELECT o.email,o.payment_status,o.delivery_status,o.amount_cents,o.quantity,o.expires_at,o.review_started_at,p.name,o.payment_qr FROM orders o JOIN products p ON p.id=o.product_id WHERE o.id=?`, r.PathValue("id")).Scan(&email, &payment, &delivery, &amount, &q, &expiry, &reviewStarted, &name, &qr)
+	e := a.db.QueryRowContext(r.Context(), `SELECT o.email,o.payment_status,o.delivery_status,o.amount_cents,o.quantity,o.expires_at,o.review_started_at,p.name,o.payment_qr,o.refund_status,COALESCE((SELECT decision FROM refunds WHERE order_id=o.id),'') FROM orders o JOIN products p ON p.id=o.product_id WHERE o.id=?`, r.PathValue("id")).Scan(&email, &payment, &delivery, &amount, &q, &expiry, &reviewStarted, &name, &qr, &refund, &decision)
 	if e != nil {
 		logging.From(r.Context()).Error("order.failed", "error", e)
 		fail(w, 500, "读取失败")
 		return
 	}
 	cards := []string{}
-	if delivery == "delivered" {
+	if delivery == "delivered" && !refundBlocked(refund) {
 		rows, e := a.db.QueryContext(r.Context(), `SELECT ciphertext FROM gift_cards WHERE order_id=? ORDER BY id`, r.PathValue("id"))
 		if e != nil {
 			logging.From(r.Context()).Error("order.failed", "error", e)
@@ -321,7 +321,7 @@ func (a *app) order(w http.ResponseWriter, r *http.Request) {
 			cards = append(cards, s)
 		}
 	}
-	reply(w, 200, map[string]any{"id": r.PathValue("id"), "email": email, "product": name, "quantity": q, "amount_cents": amount, "payment_status": payment, "delivery_status": delivery, "expires_at": expiry, "review_started_at": reviewStarted, "mail_enabled": mailConfigured(), "cards": cards, "payment_qr": qr})
+	reply(w, 200, map[string]any{"id": r.PathValue("id"), "email": email, "product": name, "quantity": q, "amount_cents": amount, "payment_status": payment, "delivery_status": delivery, "expires_at": expiry, "review_started_at": reviewStarted, "mail_enabled": mailConfigured(), "cards": cards, "payment_qr": qr, "refund_status": refund, "refund_decision": decision})
 }
 func (a *app) notice(w http.ResponseWriter, r *http.Request) {
 	if !a.authorized(r) {
@@ -385,11 +385,14 @@ func (a *app) review(ctx context.Context, v review) (err error) {
 		return e
 	}
 	defer tx.Rollback()
-	var status, product string
+	var status, product, refund string
 	var quantity int
-	e = tx.QueryRowContext(ctx, `SELECT payment_status,product_id,quantity FROM orders WHERE id=? FOR UPDATE`, v.OrderID).Scan(&status, &product, &quantity)
+	e = tx.QueryRowContext(ctx, `SELECT payment_status,product_id,quantity,refund_status FROM orders WHERE id=? FOR UPDATE`, v.OrderID).Scan(&status, &product, &quantity, &refund)
 	if e != nil {
 		return e
+	}
+	if refundBlocked(refund) {
+		return errors.New("订单已申请退款，无法审核收款")
 	}
 	if status == "confirmed" || status == "rejected" {
 		if (status == "confirmed" && v.Action == "confirm") || (status == "rejected" && v.Action == "reject") {
@@ -434,6 +437,9 @@ func (a *app) review(ctx context.Context, v review) (err error) {
 	if e != nil {
 		return e
 	}
+	if e = queueEdits(ctx, tx, v.OrderID); e != nil {
+		return e
+	}
 	return tx.Commit()
 }
 func (a *app) reviewHTTP(w http.ResponseWriter, r *http.Request) {
@@ -441,6 +447,7 @@ func (a *app) reviewHTTP(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &v) {
 		return
 	}
+	v.Actor = 0
 	if e := a.review(r.Context(), v); e != nil {
 		fail(w, 409, e.Error())
 		return
@@ -544,7 +551,7 @@ func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
 			AND EXISTS (SELECT 1 FROM gift_cards c WHERE c.order_id=o.id)
 			THEN IF(o.payment_status='review',o.expires_at+INTERVAL 24 HOUR,o.expires_at)
 		END AS release_at,
-		o.archived_at IS NOT NULL,CASE WHEN o.payment_status<>'confirmed' THEN 'not_ready' WHEN j.id IS NULL THEN 'not_queued' WHEN j.done THEN 'sent' WHEN j.attempts>0 THEN 'retrying' ELSE 'queued' END FROM orders o LEFT JOIN jobs j ON j.order_id=o.id AND j.kind='mail' WHERE (? OR o.archived_at IS NULL) ORDER BY o.created_at DESC,o.id DESC LIMIT 200`, r.URL.Query().Get("include_archived") == "1")
+		o.refund_status,o.archived_at IS NOT NULL,CASE WHEN o.payment_status<>'confirmed' THEN 'not_ready' WHEN j.id IS NULL THEN 'not_queued' WHEN j.done THEN 'sent' WHEN j.attempts>0 THEN 'retrying' ELSE 'queued' END FROM orders o LEFT JOIN jobs j ON j.order_id=o.id AND j.kind='mail' WHERE (? OR o.archived_at IS NULL) ORDER BY o.created_at DESC,o.id DESC LIMIT 200`, r.URL.Query().Get("include_archived") == "1")
 	if e != nil {
 		logging.From(r.Context()).Error("adminOrders.failed", "error", e)
 		fail(w, 500, "读取失败")
@@ -554,11 +561,12 @@ func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
 	out := []any{}
 	for rows.Next() {
 		var archived bool
+		var refund string
 		var id, email, p, d, mailStatus string
 		var amount int64
 		var t time.Time
 		var releaseAt *time.Time
-		if e = rows.Scan(&id, &email, &amount, &p, &d, &t, &releaseAt, &archived, &mailStatus); e != nil {
+		if e = rows.Scan(&id, &email, &amount, &p, &d, &t, &releaseAt, &refund, &archived, &mailStatus); e != nil {
 			logging.From(r.Context()).Error("adminOrders.failed", "error", e)
 			fail(w, 500, "读取失败")
 			return
@@ -566,7 +574,7 @@ func (a *app) adminOrders(w http.ResponseWriter, r *http.Request) {
 		if p == "confirmed" && !mailConfigured() && mailStatus != "sent" {
 			mailStatus = "unconfigured"
 		}
-		out = append(out, map[string]any{"id": id, "email": email, "amount_cents": amount, "payment_status": p, "delivery_status": d, "created_at": t, "release_at": releaseAt, "mail_status": mailStatus, "archived": archived})
+		out = append(out, map[string]any{"id": id, "email": email, "amount_cents": amount, "payment_status": p, "delivery_status": d, "created_at": t, "release_at": releaseAt, "mail_status": mailStatus, "refund_status": refund, "archived": archived})
 	}
 	reply(w, 200, out)
 }
@@ -578,6 +586,7 @@ func (a *app) worker(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			a.sendRefundJob(ctx)
 			a.sendJob(ctx)
 			a.sendMailJob(ctx)
 			a.expireOrders(ctx)
@@ -597,7 +606,7 @@ func (a *app) sendJob(ctx context.Context) {
 	var jid, amount int64
 	var id, email, name, kind string
 	e = tx.QueryRowContext(ctx, `SELECT j.id,o.id,o.email,o.amount_cents,p.name,j.kind FROM jobs j JOIN orders o ON o.id=j.order_id JOIN products p ON p.id=o.product_id WHERE j.kind IN ('telegram','telegram_5','telegram_15') AND NOT j.done
-		AND j.next_at<=UTC_TIMESTAMP(6) AND o.payment_status='review'
+		AND j.next_at<=UTC_TIMESTAMP(6) AND o.payment_status='review' AND o.refund_status IN ('none','rejected')
 		AND (o.review_started_at IS NULL OR j.kind='telegram_15'
 			OR UTC_TIMESTAMP(6)<TIMESTAMPADD(MINUTE,IF(j.kind='telegram',5,15),o.review_started_at))
 		ORDER BY j.next_at,j.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jid, &id, &email, &amount, &name, &kind)
@@ -616,7 +625,11 @@ func (a *app) sendJob(ctx context.Context) {
 		}
 		payload["text"] = "<b>⏰ 付款待核实已满 " + minutes + " 分钟，请尽快处理</b>\n" + payload["text"].(string)
 	}
-	err := a.sendTelegramCard(ctx, payload)
+	var sent sentMessage
+	err := a.sendCard(ctx, payload, &sent)
+	if err == nil {
+		err = sent.save(ctx, tx, a.chat, id, false)
+	}
 	ok := err == nil
 	if err != nil {
 		slog.Error("telegram_notify.failed", "stage", "send_message", "job_id", jid, "order_id", id, "retry_seconds", 60, "error", err)
@@ -696,6 +709,9 @@ func main() {
 	mux.HandleFunc("POST /api/orders", a.create)
 	mux.HandleFunc("GET /api/orders/{id}", a.order)
 	mux.HandleFunc("POST /api/orders/{id}/paid-notice", a.notice)
+	mux.HandleFunc("POST /api/orders/{id}/refund", a.requestRefund)
+	mux.HandleFunc("GET /api/admin/refunds", a.adminOnly(a.adminRefunds))
+	mux.HandleFunc("POST /api/admin/refunds/{id}", a.adminOnly(a.decideRefund))
 	mux.HandleFunc("POST /api/admin/login", a.login)
 	mux.HandleFunc("POST /api/admin/logout", a.logout)
 	mux.HandleFunc("GET /api/admin/session", func(w http.ResponseWriter, r *http.Request) {
@@ -736,6 +752,7 @@ func main() {
 		slog.Warn("mail.disabled", "reason", "configure RESEND_API_KEY and RESEND_FROM_EMAIL")
 	}
 	go a.worker(ctx)
+	go a.editWorker(ctx)
 	if a.bot != "" && a.chat != "" {
 		go restockWorker(ctx, "telegram", a.sendRestock)
 	}

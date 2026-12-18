@@ -1,8 +1,8 @@
 export type Product = { id: string; name: string; face_usd: number; price_cents: number; stock: number; can_reserve: boolean; payment_qr: string };
 export type AdminProduct = Product & { active: boolean; reserved: number; delivered: number; total: number };
 export type Access = { id: string; access_token: string };
-export type Order = { id: string; email: string; product: string; quantity: number; amount_cents: number; payment_status: string; delivery_status: string; expires_at: string; review_started_at: string | null; mail_enabled: boolean; cards: string[]; payment_qr: string };
-export type AdminOrder = Pick<Order, 'id' | 'email' | 'amount_cents' | 'payment_status' | 'delivery_status'> & { created_at: string; release_at: string | null; mail_status: string; archived: boolean };
+export type Order = { refund_status:string; refund_decision:string; id: string; email: string; product: string; quantity: number; amount_cents: number; payment_status: string; delivery_status: string; expires_at: string; review_started_at: string | null; mail_enabled: boolean; cards: string[]; payment_qr: string };
+export type AdminOrder = Pick<Order, 'refund_status' | 'id' | 'email' | 'amount_cents' | 'payment_status' | 'delivery_status'> & { created_at: string; release_at: string | null; mail_status: string; archived: boolean };
 export class AdminSessionExpired extends Error {}
 export async function api<T>(path: string, body?: unknown, token?: string, signal?: AbortSignal): Promise<T> {
   const image = body instanceof Blob;
@@ -18,3 +18,7 @@ export const message = (e: unknown) => e instanceof Error ? e.message : '操作�
 export const date = (s: string) => new Date(s).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
 
 export const deliveryStatus = (s: string) => s === 'pending' ? '待发卡' : status(s);
+
+export const refundLabel = (s: string) => ({pending:'退款审核中',approved:'待商家退款',refunded:'已全额退款',rejected:'退款未通过'}[s] || '');
+export const refundBlocked = (s: string) => ['pending','approved','refunded'].includes(s);
+export type Refund = { ID:string; Email:string; Status:string; Delivery:string; Amount:number; Reason:string; Decision:string; Reference:string; Created:string };

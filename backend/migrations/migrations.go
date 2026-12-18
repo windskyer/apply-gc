@@ -41,5 +41,11 @@ func Apply(ctx context.Context, db *sql.DB) error {
 	if err != nil && !(errors.As(err, &mysqlErr) && mysqlErr.Number == 1060) {
 		return fmt.Errorf("review start migration: %w", err)
 	}
+	for _, column := range []string{"verified_at DATETIME(6) NULL", "refund_status VARCHAR(16) NOT NULL DEFAULT 'none'"} {
+		_, err = db.ExecContext(ctx, "ALTER TABLE orders ADD COLUMN "+column)
+		if err != nil && !(errors.As(err, &mysqlErr) && mysqlErr.Number == 1060) {
+			return fmt.Errorf("refund migration: %w", err)
+		}
+	}
 	return nil
 }
