@@ -3,11 +3,12 @@ import dynamic from 'next/dynamic';
 import { useAutoRefresh } from '@/lib/use-auto-refresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, ArrowLeft, ArrowRight, Check, ReceiptText, ChevronDown, CreditCard, Gift, Mail, PackageCheck, RefreshCw, Search, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { ShareButton } from '@/components/share';
 import { Brand, Footer } from '@/components/brand';
 import { refundLabel, refundBlocked, Access, Order, Product, api, date, deliveryStatus, message, money, status } from '@/lib/api';
 
 function AppleMark({ size = 35 }: { size?: number }) {
-  return <img className="apple-mark" src="/apple-rainbow.svg" width={Math.round(size * 0.8)} height={size} alt=""/>;
+  return <img className="apple-mark" src="/apple-gift.svg" width={Math.round(size * 0.8)} height={size} alt=""/>;
 }
 
 const Admin = dynamic(() => import('./admin/admin-console'), {
@@ -90,6 +91,16 @@ function Store() {
         ${p.face_usd} <ArrowRight size={15}/>
       </button>)}</div>;
   }
+  const handledGift = useRef(false);
+  useEffect(() => {
+    if (handledGift.current || loading || productError) return;
+    handledGift.current = true;
+    const gift = new URLSearchParams(location.search).get('gift');
+    if (!gift || location.hash) return;
+    const item = products.find(p => p.id === gift);
+    document.getElementById('shop')?.scrollIntoView({behavior: 'instant'});
+    if (item && (item.stock > 0 || item.can_reserve)) selectProduct(item.id);
+  }, [products, loading, productError]);
   const reservationsEnabled = products.some(p => p.can_reserve);
   function selectProduct(id: string) {
     setReserved(false);
@@ -160,7 +171,7 @@ function Store() {
   const refreshButton = <button className="button secondary" disabled={!!busy} onClick={() => current && void run('refresh', () => refresh(current))}><RefreshCw size={15}/>刷新状态</button>;
   const lookupNote = <p className="field-note">关闭窗口后，可使用购买邮箱接收验证码，再次查询订单。</p>;
   return <><header className="store-header"><Brand/><nav>
-      <a href="#shop">选购礼品卡</a><a href="#lookup">查询订单</a><a className="nav-pill" href="#guide">购买指南 <ArrowRight size={15}/></a></nav></header>
+      <a href="#shop">选购礼品卡</a><a href="#lookup">查询订单</a><ShareButton/><a className="nav-pill" href="#guide">购买指南 <ArrowRight size={15}/></a></nav></header>
     <main className="store-main"><section className="hero"><div className="hero-copy">
       <div className="eyebrow"><span/> APPLE GIFT CARD · US</div>
       <h1 className={mixed ? 'reserve-headline mixed-headline' : 'reserve-headline'}>Apple 美区礼品卡<br/>
@@ -189,7 +200,7 @@ function Store() {
       <div className="hero-note"><ShieldCheck size={16}/> 兑换码交付 <i/> 微信付款 <i/> 人工核实</div></div><div className="card-scene" aria-label="Apple 美区礼品卡示意"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="floating-tag">{loadingStock ? <span className="stock-skeleton"/> : canReserve && !hasStock ? <><Bell size={16}/> 到货邮件提醒</> : <><Sparkles size={16}/> 美区数字礼品卡</>}</div><div className="gift-card"><div className="card-top"><span>Apple Gift Card</span></div><div className="card-art"><AppleMark size={96}/><span>更多灵感，<br/>即刻开启。</span></div><div className="card-bottom"><span>UNITED STATES</span><span>US · USD</span></div></div><div className="scene-caption"><span className="tiny-dot"/> 美区专用 · 数字兑换码</div></div></section>
     <section className="trust-strip"><div><ShieldCheck/><span><b>安全交付</b><small>核实到账后交付兑换码</small></span></div><div><CreditCard/><span><b>微信支付</b><small>按订单金额扫码付款</small></span></div><div><Mail/><span><b>邮箱查单</b><small>验证码验证，随时查看</small></span></div><div><PackageCheck/><span><b>订单可追踪</b><small>付款与发卡状态清晰可见</small></span></div></section>
     <section id="shop" className="shop-section"><div className="section-heading"><div><div className="eyebrow">CHOOSE YOUR GIFT</div><h2>心意，不止一种面额。</h2></div><span className="region">🇺🇸 美国地区 · USD</span></div><div className="shop-layout"><div><div className="product-grid" aria-label="礼品卡面额" aria-busy={loading}>{loading && products.length === 0 ? <><p className="product-loading" role="status">正在加载礼品卡…</p>{[1,2,3,4,5,6].map(n => <div key={n} className="product-skeleton" aria-hidden="true"><AppleMark/><span className="skeleton-face"/><span className="skeleton-name"/><span className="skeleton-price"/></div>)}</> : productError && products.length === 0 ? <div className="empty-state"><AppleMark size={42}/><h3>商品暂时无法加载</h3><p>{productError}</p><button className="button secondary" onClick={loadProducts}>重新加载</button></div> : products.length === 0 ? <div className="empty-state"><AppleMark size={42}/><h3>好礼正在准备中</h3><p>商品上架后会在这里展示，请稍后再来看看。</p></div> : products.map(p => <button key={p.id} className={`product-card ${selected === p.id ? 'selected' : ''}`} disabled={p.stock === 0 && !p.can_reserve} data-restock={p.stock === 0} onClick={() => selectProduct(p.id)} aria-haspopup="dialog"><span className="product-top"><AppleMark/><span className="stock">{p.stock > 0 ? `库存 ${p.stock} 张` : '补货中'}</span></span><span className="face"><small>$</small>{p.face_usd}</span><span className="product-name">{p.name}</span><span className="product-bottom"><b>¥ {money(p.price_cents)}</b>{p.stock === 0 && p.can_reserve ? <span className="restock-link">免费预约 <ArrowRight size={14}/></span> : <span className="selection-dot">{selected === p.id && <Check size={13}/>}</span>}</span></button>)}</div><div className="info-note"><ShieldCheck size={18}/><p>本店为第三方独立商店。礼品卡仅适用于美国地区账户，购买前请确认账户地区和兑换条件。</p></div></div></div></section>
-    {selected && <dialog ref={checkoutRef} className="checkout-dialog" aria-labelledby="checkout-title" onCancel={e => { e.preventDefault(); if (busy !== 'create') setSelected(''); }} onClick={e => { if (e.target === e.currentTarget && busy !== 'create') setSelected(''); }}><div className="checkout"><div className="checkout-heading"><h3 id="checkout-title">{active?.stock === 0 ? '预约补货' : '创建订单'}</h3><button type="button" className="checkout-close" aria-label="关闭窗口" disabled={busy === 'create'} onClick={() => setSelected('')}><X size={20}/></button></div><div className="selected-summary"><AppleMark size={32}/><div><b>{active?.name || '选择左侧礼品卡'}</b><small>{active ? `$${active.face_usd} · 美区数字礼品卡` : '挑选适合你的面额'}</small></div></div>{active?.stock === 0 ? reserved ? <div className="restock-success">
+    {selected && <dialog ref={checkoutRef} className="checkout-dialog" aria-labelledby="checkout-title" onCancel={e => { e.preventDefault(); if (busy !== 'create') setSelected(''); }} onClick={e => { if (e.target === e.currentTarget && busy !== 'create') setSelected(''); }}><div className="checkout"><div className="checkout-heading"><h3 id="checkout-title">{active?.stock === 0 ? '预约补货' : '创建订单'}</h3><button type="button" className="checkout-close" aria-label="关闭窗口" disabled={busy === 'create'} onClick={() => setSelected('')}><X size={20}/></button></div><div className="selected-summary"><AppleMark size={32}/><div><b>{active?.name || '选择左侧礼品卡'}</b><small>{active ? `$${active.face_usd} · 美区数字礼品卡` : '挑选适合你的面额'}</small></div>{active && <ShareButton product={active}/>}</div>{active?.stock === 0 ? reserved ? <div className="restock-success">
   <Check size={28}/><h3 role="status">已登记补货需求</h3>
   <p>商家补货后可通过邮箱联系你。收到通知后，请回到商品页下单。</p>
   <button className="button primary full" onClick={() => setSelected('')}>完成</button>
@@ -234,7 +245,7 @@ function Store() {
  <input name="detail" aria-label="补充说明" maxLength={270} placeholder="补充说明（请勿填写卡密）"/>
  <button disabled={!!busy} aria-haspopup="dialog" className="button secondary">核对退款申请 ¥{money(order.amount_cents)}</button>
  </form>
- <dialog ref={refundRef} className="checkout-dialog refund-dialog" aria-labelledby="refund-title"
+ <dialog ref={refundRef} onCancel={e => e.stopPropagation()} className="checkout-dialog refund-dialog" aria-labelledby="refund-title"
    aria-describedby="refund-warning" onClick={e => {
      if (e.target === e.currentTarget) e.currentTarget.close();
    }}>

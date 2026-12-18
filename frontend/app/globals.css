@@ -340,3 +340,19 @@ dialog .button{font-size:14px;min-height:42px}
 .decision-summary strong{font-size:22px;color:var(--green)}
 @media(max-width:520px){dialog.checkout-dialog,dialog.order-dialog{max-width:calc(100vw - 20px);max-height:calc(100dvh - 24px)}dialog :is(input,select,textarea){font-size:16px}}
 @media(prefers-reduced-motion:no-preference){dialog[open]{animation:dialog-in .16s ease-out}@keyframes dialog-in{from{opacity:0;transform:translateY(6px)}}}
+
+.share-trigger{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;border-radius:24px;color:var(--green);background:var(--soft);font-size:13px;font-weight:600;white-space:nowrap}
+.share-trigger:hover{background:#dfeadf}
+.selected-summary .share-trigger{margin-left:auto;background:white}
+.share-dialog{width:400px}
+.share-dialog section{padding:22px}
+.share-dialog .checkout-heading{margin-bottom:14px}
+.share-dialog h2{font-size:20px;letter-spacing:0}
+.share-poster{display:block;margin:auto;width:min(230px,35dvh);max-width:100%;border-radius:14px;border:1px solid var(--line)}
+.share-dialog p{font-size:12px;line-height:1.6;color:#56675e;text-align:center;margin-top:10px}
+.share-actions{margin:16px 0 12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.share-actions .button{padding:8px 4px;gap:6px;font-size:13px}
+.share-actions :last-child:nth-child(odd){grid-column:1/-1}
+.share-dialog input{width:100%;font-size:12px;color:#526058;background:var(--paper);padding:9px 12px;border-radius:8px;border:1px solid var(--line)}
+@media(max-width:460px){.store-header .share-trigger{padding:8px}.store-header .share-trigger span{display:none}.share-dialog section{padding:16px}.selected-summary .share-trigger{padding:8px}}
+@media(max-width:360px){.store-header .brand-sub{display:none}.store-header nav{gap:7px}.selected-summary .share-trigger span{display:none}}

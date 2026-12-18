@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="142 4 366 447">
+  <defs>
+    <clipPath id="apple">
+      <path d="M323 107C319 61 359 12 415 5C418 54 376 111 323 107Z
+        M327 132C346 132 372 112 402 112C443 110 476 126 496 156
+        C463 178 447 207 448 243C448 284 472 314 507 331
+        C498 364 475 402 448 430C431 448 410 456 383 445
+        C339 427 317 430 281 445C247 459 225 444 202 414
+        C164 365 143 308 143 244C143 170 189 114 249 114
+        C282 112 307 132 327 132Z"/>
+    </clipPath>
+    <pattern id="dots" patternUnits="userSpaceOnUse" x="155" y="160" width="64" height="64">
+      <rect width="64" height="64" fill="#ff8aca"/>
+      <circle cx="32" cy="32" r="32" fill="#800831"/>
+    </pattern>
+    <pattern id="petals" patternUnits="userSpaceOnUse" x="338" y="9" width="64" height="64">
+      <rect width="64" height="64" fill="#800831"/>
+      <circle cx="32" cy="32" r="32" fill="#ff8aca"/>
+    </pattern>
+    <pattern id="stripes" patternUnits="userSpaceOnUse" width="68" height="68" x="-2">
+      <rect width="68" height="68" fill="#800831"/>
+      <path fill="#ff421d" d="M0 0H34L68 34V68ZM0 34 34 68H0Z"/>
+    </pattern>
+  </defs>
+  <g clip-path="url(#apple)">
+    <path fill="url(#stripes)" d="M142 4H508V451H142Z"/>
+    <path fill="url(#dots)" d="M142 212H327V451H142Z"/>
+    <path fill="url(#petals)" d="M327 4H508V212H327Z"/>
+    <g fill="none" stroke="#fff" stroke-width="24" stroke-linecap="round">
+      <path d="M326.5 4V451M142 212.5H508"/>
+      <path d="M241 296.5 385 153C407 131 443 147 443 178C443 197 428 212.5 408 212.5
+        M412.5 296.5 269 153C247 131 210 147 210 178C210 197 225 212.5 245 212.5"/>
+    </g>
+  </g>
+</svg>
