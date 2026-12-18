@@ -391,3 +391,38 @@ dialog .button{font-size:14px;min-height:42px}
   .store-header nav>:is(a,.share-trigger)>span{display:none}
   .store-header nav>:is(a,.share-trigger)>svg{width:21px;height:21px}
 }
+
+.chat-tab,.shop-chat {
+  position:fixed; z-index:40; right:0; bottom:max(12dvh,env(safe-area-inset-bottom));
+  box-shadow:0 8px 32px #153c2926;
+}
+.chat-tab {
+  display:grid; justify-items:center; gap:3px; padding:12px 10px;
+  border-radius:16px 0 0 16px; background:var(--green); color:white; font-size:13px;
+}
+.chat-tab:hover { background:#194933; padding-right:14px }
+.shop-chat {
+  right:12px; bottom:max(12px,env(safe-area-inset-bottom));
+  width:min(356px,100vw - 24px); height:min(480px,100dvh - 32px - env(safe-area-inset-bottom));
+  display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--line);
+  border-radius:22px; background:white;
+}
+.shop-chat header,.shop-chat form { display:flex; align-items:center; gap:10px; padding:10px 14px }
+.shop-chat header { background:var(--green); color:white }
+.shop-chat header small { color:#d6e9dd }
+.shop-chat header button,.shop-chat form button {
+  margin-left:auto; display:grid; place-items:center; width:36px; height:36px; border-radius:50%;
+}
+.shop-chat header button:hover { background:#ffffff24 }
+.chat-log { flex:1; overflow:auto; overscroll-behavior:contain; background:var(--paper); padding:16px }
+.chat-log p {
+  width:fit-content; max-width:90%; padding:9px 13px; background:white; border:1px solid var(--line);
+  border-radius:4px 16px 16px; overflow-wrap:anywhere;
+}
+.chat-log .chat-question { margin:13px 0 13px auto; background:#dfefe4; border-radius:16px 4px 16px 16px }
+.chat-options { display:flex; flex-wrap:wrap; gap:6px; padding:10px 12px; max-height:28%; overflow:auto }
+.chat-options button { border:1px solid #cddfd4; border-radius:16px; color:var(--green); font-size:12px; padding:4px 9px }
+.chat-options button:hover { background:var(--soft) }
+.shop-chat form { border-top:1px solid var(--line) }
+.shop-chat form input { flex:1; min-width:0; padding:5px; font-size:16px; border-radius:8px }
+.shop-chat form button { background:var(--green); color:white }

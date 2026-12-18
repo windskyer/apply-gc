@@ -1,4 +1,5 @@
 'use client';
+import { ShopChat } from '@/components/shop-chat';
 import { GiftCarousel } from '@/components/gift-carousel';
 import dynamic from 'next/dynamic';
 import { useAutoRefresh } from '@/lib/use-auto-refresh';
@@ -171,6 +172,7 @@ function Store() {
   const compact = frozen || delivered || order?.payment_status === 'review';
   const refreshButton = <button className="button secondary" disabled={!!busy} onClick={() => current && void run('refresh', () => refresh(current))}><RefreshCw size={15}/>刷新状态</button>;
   const lookupNote = <p className="field-note">关闭窗口后，可使用购买邮箱接收验证码，再次查询订单。</p>;
+  const faq = [...(reservationsEnabled ? [['如何预约缺货的礼品卡？','缺货时，点击首页的预约面额或商品卡片上的「免费预约」，填写邮箱和数量即可。预约不锁定库存或价格，收到到货邮件后请回商城下单。']] : []),['礼品卡适用于哪些地区？','本店销售 Apple 美国地区礼品卡，请在购买前核实你的账户地区及官方兑换条件。'],['付款后多久可以收到兑换码？','提交付款通知后预计 5～15 分钟内完成核实并发卡。超过 15 分钟请提供订单号联系商家，请勿重复付款。'],['如何找回我的订单？','在本页输入购买邮箱，获取并填写邮箱验证码，验证通过后查看该邮箱的订单。']];
   return <><header className="store-header"><Brand/><nav aria-label="商城导航">
       <a href="#shop" aria-label="选购礼品卡" title="选购礼品卡"><ShoppingBag size={18} aria-hidden="true"/><span>选购礼品卡</span></a>
       <a href="#lookup" aria-label="查询订单" title="查询订单"><Search size={18} aria-hidden="true"/><span>查询订单</span></a>
@@ -313,5 +315,5 @@ function Store() {
         </> : <div className="results-empty"><ReceiptText size={32}/><p>该邮箱暂无订单</p></div>}
       </section>
     </dialog>}
-    <section className="faq"><h2>购买前的小提醒</h2>{[...(reservationsEnabled ? [['如何预约缺货的礼品卡？','缺货时，点击首页的预约面额或商品卡片上的「免费预约」，填写邮箱和数量即可。预约不锁定库存或价格，收到到货邮件后请回商城下单。']] : []),['礼品卡适用于哪些地区？','本店销售 Apple 美国地区礼品卡，请在购买前核实你的账户地区及官方兑换条件。'],['付款后多久可以收到兑换码？','提交付款通知后预计 5～15 分钟内完成核实并发卡。超过 15 分钟请提供订单号联系商家，请勿重复付款。'],['如何找回我的订单？','在本页输入购买邮箱，获取并填写邮箱验证码，验证通过后查看该邮箱的订单。']].map(([q,a]) => <details key={q}><summary>{q}<ChevronDown size={17}/></summary><p>{a}</p></details>)}</section></main><Footer/></>;
+    <section className="faq"><h2>购买前的小提醒</h2>{faq.map(([q,a]) => <details key={q}><summary>{q}<ChevronDown size={17}/></summary><p>{a}</p></details>)}</section></main><Footer/><ShopChat faq={faq}/></>;
 }
