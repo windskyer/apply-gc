@@ -171,8 +171,12 @@ function Store() {
   const compact = frozen || delivered || order?.payment_status === 'review';
   const refreshButton = <button className="button secondary" disabled={!!busy} onClick={() => current && void run('refresh', () => refresh(current))}><RefreshCw size={15}/>刷新状态</button>;
   const lookupNote = <p className="field-note">关闭窗口后，可使用购买邮箱接收验证码，再次查询订单。</p>;
-  return <><header className="store-header"><Brand/><nav>
-      <a href="#shop">选购礼品卡</a><a href="#lookup">查询订单</a><ShareButton/><a className="nav-pill" href="#guide">购买指南 <ArrowRight size={15}/></a></nav></header>
+  return <><header className="store-header"><Brand/><nav aria-label="商城导航">
+      <a href="#shop">选购礼品卡</a>
+      <a href="#lookup">查询订单</a>
+      <ShareButton/>
+      <a href="#guide">购买指南</a>
+    </nav></header>
     <main className="store-main"><section className="gift-hero" aria-labelledby="gift-heading">
       <div className="eyebrow">APPLE GIFT CARD · US</div>
       <h1 id="gift-heading">Apple <span>美区礼品卡</span></h1>

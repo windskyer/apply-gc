@@ -19,7 +19,7 @@ export function ShareButton({ product }: { product?: Product }) {
   return <>
     <button type="button" className="share-trigger" aria-haspopup="dialog"
       aria-label={product ? '分享此面额' : '分享商城'} onClick={() => setOpen(true)}>
-      <Share2 size={16}/><span>分享</span>
+      {product ? <><Share2 size={16}/><span>分享</span></> : '分享商城'}
     </button>
     {open && <ShareDialog product={product} close={() => setOpen(false)}/>}
   </>;
