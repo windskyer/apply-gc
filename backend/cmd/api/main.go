@@ -35,6 +35,7 @@ import (
 )
 
 type app struct {
+	support          map[int64]bool
 	sessions         adminSessions
 	db               *sql.DB
 	box              cipher.AEAD
@@ -701,7 +702,18 @@ func main() {
 			a.admins[id] = true
 		}
 	}
+	a.support = a.admins
+	if ids := env("TG_SUPPORT_IDS"); ids != "" {
+		a.support = map[int64]bool{}
+		for _, raw := range strings.Split(ids, ",") {
+			if id, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64); err == nil && id > 0 {
+				a.support[id] = true
+			}
+		}
+	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/chat", a.supportChat)
+	mux.HandleFunc("POST /api/chat", a.supportChat)
 	mux.HandleFunc("GET /api/products", a.products)
 	mux.HandleFunc("POST /api/order-access/send-code", a.sendCode)
 	mux.HandleFunc("POST /api/order-access/verify", a.verifyCode)
@@ -761,6 +773,7 @@ func main() {
 		go restockWorker(ctx, "email", a.sendRestockMail)
 	}
 	go a.telegramPoll(ctx)
+	go a.expireSupport(ctx)
 	limited := rateLimit(mux)
 	srv := &http.Server{Addr: listenAddr(), Handler: requestLogging(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")

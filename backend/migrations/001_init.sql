@@ -124,3 +124,16 @@ CREATE TABLE IF NOT EXISTS telegram_messages (
  INDEX pending_edits(chat_id,next_at),
  FOREIGN KEY(order_id) REFERENCES orders(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS support_messages (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  session_hash CHAR(64) CHARACTER SET ascii NOT NULL,
+  chat_id BIGINT NOT NULL,
+  message_id BIGINT NOT NULL,
+  staff BOOLEAN NOT NULL,
+  body TEXT NOT NULL,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  UNIQUE KEY telegram_source (chat_id,message_id),
+  KEY conversation (session_hash,id),
+  KEY expiry (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

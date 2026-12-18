@@ -426,3 +426,9 @@ dialog .button{font-size:14px;min-height:42px}
 .shop-chat form { border-top:1px solid var(--line) }
 .shop-chat form input { flex:1; min-width:0; padding:5px; font-size:16px; border-radius:8px }
 .shop-chat form button { background:var(--green); color:white }
+.chat-log p { white-space:pre-wrap }
+.chat-log p + p { margin-top:10px }
+.chat-help { overflow:auto; max-height:36%; flex-shrink:0 }
+.chat-help summary { cursor:pointer; padding:8px 15px; color:var(--green); font-size:13px }
+.chat-help .chat-options { max-height:none; padding-top:0 }
+.chat-error { color:#963821; padding:4px 14px; font-size:13px }

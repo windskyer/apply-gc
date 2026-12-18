@@ -245,9 +245,10 @@ func (a *app) telegramPoll(ctx context.Context) {
 	for ctx.Err() == nil {
 		var updates []struct {
 			ID       int64             `json:"update_id"`
+			Message  *supportReply     `json:"message"`
 			Callback *telegramCallback `json:"callback_query"`
 		}
-		err := a.telegramCall(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 25, "allowed_updates": []string{"callback_query"}}, &updates)
+		err := a.telegramCall(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 25, "allowed_updates": []string{"callback_query", "message"}}, &updates)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -263,6 +264,13 @@ func (a *app) telegramPoll(ctx context.Context) {
 		for _, update := range updates {
 			if c := update.Callback; c != nil {
 				a.handleTelegramCallback(ctx, *c)
+			}
+			if m := update.Message; m != nil {
+				if err := a.receiveSupport(ctx, *m); err != nil {
+					slog.Error("support.receive_failed", "update_id", update.ID)
+					time.Sleep(time.Second)
+					break
+				}
 			}
 			offset = update.ID + 1
 		}

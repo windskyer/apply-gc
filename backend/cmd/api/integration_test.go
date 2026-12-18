@@ -54,6 +54,7 @@ func TestPurchaseTransaction(t *testing.T) {
 	if e = migrations.Apply(ctx, db); e != nil {
 		t.Fatal("idempotent migration: ", e)
 	}
+	t.Run("support", func(t *testing.T) { checkSupport(t, db) })
 	b, _ := aes.NewCipher(make([]byte, 32))
 	box, _ := cipher.NewGCM(b)
 	a := &app{db: db, box: box}
