@@ -368,20 +368,26 @@ dialog .button{font-size:14px;min-height:42px}
 }
 
 .store-header nav{display:flex;align-items:center;gap:12px;font-size:14px}
+.store-header nav>a[href="#shop"]{--accent:#168254}
+.store-header nav>a[href="#lookup"]{--accent:#2764c6}
+.store-header nav>.share-trigger{--accent:#8350be}
+.store-header nav>a[href="#guide"]{--accent:#ba5c0c}
 .store-header nav>:is(a,.share-trigger){
-  display:inline-flex;align-items:center;justify-content:center;gap:0;
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
   padding:0 12px;min-height:44px;border:0;border-radius:10px;
   font:inherit;font-weight:500;white-space:nowrap;color:var(--ink);background:transparent;
 }
+.store-header nav>:is(a,.share-trigger)>svg{color:var(--accent);stroke-width:2.1}
 .store-header nav>:is(a,.share-trigger):is(:hover,:focus-visible,:active){
-  background:var(--soft);color:var(--green)
+  background:color-mix(in srgb,var(--accent) 9%,transparent);color:var(--accent)
 }
-@media(max-width:760px){
+@media(max-width:800px){
   .store-header nav{gap:2px}
   .store-header nav>:is(a,.share-trigger){padding:0 7px}
 }
-@media(max-width:500px){
-  .store-header{flex-direction:column;gap:6px;padding:14px 12px 0}
-  .store-header nav{width:100%;justify-content:space-between}
-  .store-header nav>:is(a,.share-trigger){padding:0 4px}
+@media(max-width:700px){
+  .store-header{padding:12px clamp(10px,4vw,20px)}
+  .store-header nav>:is(a,.share-trigger){width:44px;padding:0}
+  .store-header nav>:is(a,.share-trigger)>span{display:none}
+  .store-header nav>:is(a,.share-trigger)>svg{width:21px;height:21px}
 }

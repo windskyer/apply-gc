@@ -17,9 +17,9 @@ function shareURL(channel: string, product?: Product) {
 export function ShareButton({ product }: { product?: Product }) {
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className="share-trigger" aria-haspopup="dialog"
+    <button type="button" className="share-trigger" title={product ? undefined : '分享商城'} aria-haspopup="dialog"
       aria-label={product ? '分享此面额' : '分享商城'} onClick={() => setOpen(true)}>
-      {product ? <><Share2 size={16}/><span>分享</span></> : '分享商城'}
+      <Share2 size={product ? 16 : 18} aria-hidden="true"/><span>{product ? '分享' : '分享商城'}</span>
     </button>
     {open && <ShareDialog product={product} close={() => setOpen(false)}/>}
   </>;

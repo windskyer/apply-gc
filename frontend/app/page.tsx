@@ -3,7 +3,7 @@ import { GiftCarousel } from '@/components/gift-carousel';
 import dynamic from 'next/dynamic';
 import { useAutoRefresh } from '@/lib/use-auto-refresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, ArrowLeft, ArrowRight, Check, ReceiptText, ChevronDown, CreditCard, Gift, Mail, PackageCheck, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
+import { BookOpen, ShoppingBag, Bell, ArrowLeft, ArrowRight, Check, ReceiptText, ChevronDown, CreditCard, Gift, Mail, PackageCheck, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
 import { ShareButton } from '@/components/share';
 import { Brand, Footer } from '@/components/brand';
 import { refundLabel, refundBlocked, Access, Order, Product, api, date, deliveryStatus, message, money, status } from '@/lib/api';
@@ -172,10 +172,10 @@ function Store() {
   const refreshButton = <button className="button secondary" disabled={!!busy} onClick={() => current && void run('refresh', () => refresh(current))}><RefreshCw size={15}/>刷新状态</button>;
   const lookupNote = <p className="field-note">关闭窗口后，可使用购买邮箱接收验证码，再次查询订单。</p>;
   return <><header className="store-header"><Brand/><nav aria-label="商城导航">
-      <a href="#shop">选购礼品卡</a>
-      <a href="#lookup">查询订单</a>
+      <a href="#shop" aria-label="选购礼品卡" title="选购礼品卡"><ShoppingBag size={18} aria-hidden="true"/><span>选购礼品卡</span></a>
+      <a href="#lookup" aria-label="查询订单" title="查询订单"><Search size={18} aria-hidden="true"/><span>查询订单</span></a>
       <ShareButton/>
-      <a href="#guide">购买指南</a>
+      <a href="#guide" aria-label="购买指南" title="购买指南"><BookOpen size={18} aria-hidden="true"/><span>购买指南</span></a>
     </nav></header>
     <main className="store-main"><section className="gift-hero" aria-labelledby="gift-heading">
       <div className="eyebrow">APPLE GIFT CARD · US</div>
