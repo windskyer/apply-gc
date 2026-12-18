@@ -177,8 +177,8 @@ func (a *app) sendRefundJob(ctx context.Context) {
 	}
 	defer tx.Rollback()
 	var jid, amount int64
-	var kind, id, email, state, reason, decision, delivery string
-	err = tx.QueryRowContext(ctx, `SELECT j.id,j.kind,o.id,o.email,o.refund_status,f.amount_cents,f.reason,f.decision,o.delivery_status FROM jobs j JOIN orders o ON o.id=j.order_id JOIN refunds f ON f.order_id=o.id WHERE ((j.kind='refund_tg' AND ? AND o.refund_status='pending') OR (j.kind='refund_mail' AND ?)) AND NOT j.done AND j.next_at<=UTC_TIMESTAMP(6) ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`, a.bot != "" && a.chat != "", mailConfigured()).Scan(&jid, &kind, &id, &email, &state, &amount, &reason, &decision, &delivery)
+	var kind, id, email, state, reason, decision, delivery, product string
+	err = tx.QueryRowContext(ctx, `SELECT j.id,j.kind,o.id,o.email,o.refund_status,f.amount_cents,f.reason,f.decision,o.delivery_status,p.name FROM jobs j JOIN orders o ON o.id=j.order_id JOIN products p ON p.id=o.product_id JOIN refunds f ON f.order_id=o.id WHERE ((j.kind='refund_tg' AND ? AND o.refund_status='pending') OR (j.kind='refund_mail' AND ?)) AND NOT j.done AND j.next_at<=UTC_TIMESTAMP(6) ORDER BY j.id LIMIT 1 FOR UPDATE SKIP LOCKED`, a.bot != "" && a.chat != "", mailConfigured()).Scan(&jid, &kind, &id, &email, &state, &amount, &reason, &decision, &delivery, &product)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			slog.Error("refund_job.read_failed", "error", err)
@@ -187,10 +187,9 @@ func (a *app) sendRefundJob(ctx context.Context) {
 	}
 	body := fmt.Sprintf("订单 %s · 全额退款 ¥%d.%02d", id, amount/100, amount%100)
 	if kind == "refund_tg" {
-		body += "\n" + map[string]string{"delivered": "已发卡", "pending": "未发卡"}[delivery] + "\n买家说明：" + reason + "\n请核实微信到账及卡密状态后审批。"
-		buttons := [][]map[string]string{{{"text": "已核实，同意退款", "callback_data": "rf:approved:" + id}, {"text": "驳回（未核实到账）", "callback_data": "rf:rejected:" + id}}}
 		var sent sentMessage
-		err = a.telegramCall(ctx, "sendMessage", map[string]any{"chat_id": a.chat, "text": body, "reply_markup": map[string]any{"inline_keyboard": buttons}}, &sent)
+		payload := telegramRefundPayload(a.chat, id, product, amount, delivery, reason)
+		err = a.sendCard(ctx, payload, &sent)
 		if err == nil {
 			err = sent.save(ctx, tx, a.chat, id, true)
 		}

@@ -168,6 +168,34 @@ func telegramOrderPayload(chat, id, name, email string, amount int64) map[string
 	return map[string]any{"chat_id": chat, "parse_mode": "HTML", "text": telegramOrderText(id, name, email, amount, "review", 0, false), "reply_markup": map[string]any{"inline_keyboard": [][]any{{map[string]string{"text": "✅ 确认收款", "callback_data": "gc:confirm:" + id}, map[string]string{"text": "❌ 未收款", "callback_data": "gc:reject:" + id}}}}}
 }
 
+func telegramRefundPayload(chat, id, product string, amount int64, delivery, reason string) map[string]any {
+	status := "发卡状态待核实"
+	check := "请核实微信到账记录和兑换码使用情况。"
+	switch delivery {
+	case "delivered":
+		status = "已发卡"
+	case "pending":
+		status = "未发卡 · 已暂停发卡"
+		check = "请核对微信到账金额和付款备注中的订单号。"
+	}
+	text := fmt.Sprintf(`<b>↩️ 全额退款申请 · 待审核</b>
+💰 退款金额: <b>¥ %d.%02d</b>
+
+🧾 订单号: <code>%s</code>
+🎁 商品: %s
+📦 发卡状态: <b>%s</b>
+
+💬 <b>买家说明</b>
+<blockquote>%s</blockquote>
+🔎 %s
+通过后需在微信手动退款。`, amount/100, amount%100, html.EscapeString(id), html.EscapeString(product), status, html.EscapeString(reason), check)
+	buttons := [][]map[string]string{{
+		{"text": "✅ 同意退款", "callback_data": "rf:approved:" + id},
+		{"text": "❌ 未核实到账 · 驳回", "callback_data": "rf:rejected:" + id},
+	}}
+	return map[string]any{"chat_id": chat, "parse_mode": "HTML", "text": text, "reply_markup": map[string]any{"inline_keyboard": buttons}}
+}
+
 func (a *app) handleTelegramCallback(ctx context.Context, c telegramCallback) {
 	answer := func(text string) {
 		if err := a.telegramCall(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": c.ID, "text": text}, nil); err != nil {

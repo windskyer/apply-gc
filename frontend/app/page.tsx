@@ -49,6 +49,8 @@ function Store() {
   const checkoutRef = useRef<HTMLDialogElement>(null);
   const accessRef = useRef<string | null>(null);
   const resultsRef = useRef<HTMLDialogElement>(null);
+  const refundRef = useRef<HTMLDialogElement>(null);
+  const [refundReason, setRefundReason] = useState('');
   const orderDialogRef = useRef<HTMLDialogElement>(null);
   const [qrFailed, setQrFailed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -225,16 +227,37 @@ function Store() {
  e.preventDefault();
  const data=new FormData(e.currentTarget);
  const reason=[data.get('category'),String(data.get('detail')).trim()].filter(Boolean).join(' · ');
- if(!confirm('提交全额退款申请？审核期间暂停发卡和查看兑换码，每笔订单只能申请一次。'))return;
- void run('refund',async()=>{
- await api('/api/orders/'+current.id+'/refund',{reason},current.access_token);
- await refresh(current);
- });
+ setRefundReason(reason);
+ refundRef.current?.showModal();
  }}>
  <select aria-label="退款原因" name="category" required defaultValue=""><option value="" disabled>选择退款原因</option><option>购买有误</option><option>兑换码无法使用</option><option>等待时间过长</option><option>其他</option></select>
  <input name="detail" aria-label="补充说明" maxLength={270} placeholder="补充说明（请勿填写卡密）"/>
- <button disabled={!!busy} className="button secondary">提交申请 ¥{money(order.amount_cents)}</button>
- </form></details> : <p className="refund-note">如需退款，请通过「查询订单」验证购买邮箱后申请。</p>)}
+ <button disabled={!!busy} aria-haspopup="dialog" className="button secondary">核对退款申请 ¥{money(order.amount_cents)}</button>
+ </form>
+ <dialog ref={refundRef} className="checkout-dialog refund-dialog" aria-labelledby="refund-title"
+   aria-describedby="refund-warning" onClick={e => {
+     if (e.target === e.currentTarget) e.currentTarget.close();
+   }}>
+   <div className="refund-content">
+     <h3 id="refund-title">确认申请全额退款？</h3>
+     <dl>
+       <dt>申请金额</dt><dd><strong>¥ {money(order.amount_cents)}</strong></dd>
+       <dt>订单号</dt><dd>{order.id}</dd>
+       <dt>退款原因</dt><dd>{refundReason}</dd>
+     </dl>
+     <p id="refund-warning"><b>每笔订单只能申请一次。</b><br/>审核期间将暂停发卡，你也将暂时无法查看兑换码。</p>
+     <div className="refund-actions">
+       <button type="button" className="button secondary" onClick={() => refundRef.current?.close()}>返回修改</button>
+       <button type="button" className="button primary" disabled={!!busy} onClick={() => {
+         refundRef.current?.close();
+         void run('refund', async () => {
+           await api('/api/orders/'+current.id+'/refund', {reason: refundReason}, current.access_token);
+           await refresh(current);
+         });
+       }}>确认提交申请</button>
+     </div>
+   </div>
+ </dialog></details> : <p className="refund-note">如需退款，请通过「查询订单」验证购买邮箱后申请。</p>)}
  {!compact && <>{refreshButton}{lookupNote}</>}</div><div className="payment-box">{frozen ? <><h3>{refundLabel(order.refund_status)}</h3><p>{order.refund_status==='refunded'?'请核对微信账单。':'已暂停发卡和兑换码查看，请勿重复付款。'}</p>{refreshButton}</> : order.payment_status === 'pending' && counting ? <><h3>微信扫码付款</h3>{!qrFailed && /^\/qr\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(order.payment_qr) ? <img className="payment-qr" onError={() => setQrFailed(true)} src={order.payment_qr} alt="此订单的微信收款码"/> : <p>收款码暂不可用，请联系商家。</p>}<p>付款金额 ¥ {money(order.amount_cents)}<br/>付款时请备注以下订单号，核实后发卡。</p><div className="payment-order-number"><span>订单号 / 付款备注</span><code>{order.id}</code><button type="button" className="button secondary" disabled={!!busy} onClick={() => void run('copy-order', async () => { await navigator.clipboard.writeText(order.id); setNotice('订单号已复制，可粘贴到付款备注'); })}>{busy === 'copy-order' ? '正在复制…' : '复制订单号'}</button></div><button className="button primary" disabled={!!busy} onClick={() => current && void run('paid', async () => { await api(`/api/orders/${encodeURIComponent(current.id)}/paid-notice`, {}, current.access_token); await refresh(current); })}>{busy === 'paid' ? '正在提交…' : '我已付款，通知商家'}</button></> : order.cards?.length ? <><PackageCheck size={30}/><h3>兑换码已交付</h3>{order.cards.map((card, i) => <div className="code-row" key={i}><code>{card}</code><button className="text-button" onClick={() => void run('copy', async () => { await navigator.clipboard.writeText(card); setNotice('兑换码已复制'); })}>复制</button></div>)}{refreshButton}</> : order.payment_status === 'review' ? <div className="review-wait">
   <h3>付款核实中</h3>
   {waited !== null && <div className="elapsed">已等待 <strong>{duration(waited)}</strong></div>}

@@ -305,3 +305,15 @@ footer>a:last-child:active{background:var(--soft)}
 .refund-note summary{cursor:pointer;font-weight:600;margin-bottom:10px}
 .refund-row{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:18px 0;border-bottom:1px solid #e2e8e4;font-size:14px;line-height:1.9;overflow-wrap:anywhere}
 .refund-row .button{margin:4px}
+
+.refund-dialog{width:420px}
+.refund-content{padding:clamp(18px,5vw,28px)}
+.refund-content h3{font-size:20px;letter-spacing:-.02em}
+.refund-content dl{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:10px 16px;background:var(--soft);border-radius:10px;padding:16px;margin:18px 0;line-height:1.5}
+.refund-content dt{color:#58675e}
+.refund-content dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.refund-content strong{font-size:22px;color:var(--green)}
+.refund-content p{line-height:1.75;color:#545e57}
+.refund-content b{color:#92501e}
+.refund-actions{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;margin-top:22px}
+.refund-actions .button{padding:10px 6px}
