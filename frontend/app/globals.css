@@ -432,3 +432,22 @@ dialog .button{font-size:14px;min-height:42px}
 .chat-help summary { cursor:pointer; padding:8px 15px; color:var(--green); font-size:13px }
 .chat-help .chat-options { max-height:none; padding-top:0 }
 .chat-error { color:#963821; padding:4px 14px; font-size:13px }
+
+.share-actions .button {
+  transition:background-color .15s, color .15s, border-color .15s, transform .15s;
+}
+.share-actions:has(.button:focus-visible) .button:not(:focus-visible) {
+  background:white; color:var(--ink); border-color:var(--line);
+}
+.share-actions .button:focus-visible {
+  background:var(--green); color:white; border-color:var(--green);
+}
+@media (hover:hover) {
+  .share-actions:has(.button:hover) .button:not(:hover) {
+    background:white; color:var(--ink); border-color:var(--line);
+  }
+  .share-actions .button:hover {
+    background:var(--green); color:white; border-color:var(--green);
+  }
+}
+.share-actions .button:active { background:#174533; color:white; transform:scale(.98) }

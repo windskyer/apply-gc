@@ -37,6 +37,17 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const qr = useRef<HTMLCanvasElement>(null);
   const link = useRef<HTMLInputElement>(null);
+  const [selected, setSelected] = useState('copy');
+  function action(name: string, run?: () => void) {
+    return {
+      className: selected === name ? 'button primary' : 'button secondary',
+      onClick: () => {
+        setSelected(name);
+        run?.();
+      },
+    };
+  }
+
   const [poster, setPoster] = useState('');
   const [status, setStatus] = useState('');
   const title = product ? `Apple 美区 $${product.face_usd} 礼品卡` : 'Apple 美区礼品卡';
@@ -110,10 +121,10 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
       {poster && <img className="share-poster" src={poster} alt={title + '，扫码查看价格和库存'}/>}
       <p>保存海报发到微信，好友扫码即可选购。</p>
       <div className="share-actions">
-        <button type="button" className="button primary" onClick={copy}><Link2 size={16}/>复制链接</button>
-        {poster && <a className="button secondary" download="GC-礼品卡.png" href={poster}><Download size={16}/>保存海报</a>}
-        {typeof navigator.share === 'function' && <button type="button" className="button secondary" onClick={share}><Share2 size={16}/>系统分享</button>}
-        <a className="button secondary" href={telegram} target="_blank" rel="noopener noreferrer"><Send size={16}/>Telegram</a>
+        <button type="button" {...action('copy', copy)}><Link2 size={16}/>复制链接</button>
+        {poster && <a {...action('poster')} download="GC-礼品卡.png" href={poster}><Download size={16}/>保存海报</a>}
+        {typeof navigator.share === 'function' && <button type="button" {...action('native', share)}><Share2 size={16}/>系统分享</button>}
+        <a {...action('telegram')} href={telegram} target="_blank" rel="noopener noreferrer"><Send size={16}/>Telegram</a>
       </div>
       <input aria-label="分享链接" readOnly ref={link} value={url} onFocus={e => e.target.select()}/>
       <p role="status">{status || '仅分享公开页面，不包含订单或兑换码。'}</p>
