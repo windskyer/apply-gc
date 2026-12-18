@@ -336,7 +336,7 @@ dialog .button{font-size:14px;min-height:42px}
 .gift-hero h1{font-size:clamp(34px,5vw,64px);line-height:1.2;letter-spacing:-.045em}
 .gift-hero h1 span{color:var(--green)}
 .gift-hero p{color:#53645b;font-size:15px;line-height:1.8;margin:14px auto 0;text-wrap:balance}
-.gift-collection{display:block;width:min(100%,920px);height:auto;margin:22px auto 12px;mix-blend-mode:multiply}
+.gift-collection{position:relative;display:block;width:min(100%,920px);height:auto;margin:22px auto 12px;mix-blend-mode:multiply}
 .gift-choices{display:flex;flex-wrap:wrap;gap:24px 40px;justify-content:center}
 .gift-choices>div{min-width:0;max-width:100%}
 .gift-choices .stock-skeleton{width:140px}

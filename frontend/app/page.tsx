@@ -1,4 +1,5 @@
 'use client';
+import { GiftCarousel } from '@/components/gift-carousel';
 import dynamic from 'next/dynamic';
 import { useAutoRefresh } from '@/lib/use-auto-refresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -176,8 +177,7 @@ function Store() {
       <div className="eyebrow">APPLE GIFT CARD · US</div>
       <h1 id="gift-heading">Apple <span>美区礼品卡</span></h1>
       <p>仅适用于美国地区 Apple 账户。<br className="gift-break"/>微信付款，人工核实后交付兑换码。</p>
-      <img className="gift-collection" src="/gift-collection.webp" width={2172} height={724}
-        fetchPriority="high" alt="五款 Apple 礼品卡图案示意，中间为红粉礼盒款"/>
+      <GiftCarousel/>
       <div className="gift-choices" aria-busy={loadingStock}>
         {loadingStock ? <div role="status" aria-label="正在加载可选面额">
           <span className="stock-skeleton"/>
