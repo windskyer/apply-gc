@@ -56,11 +56,16 @@ func (e telegramEdit) payload(chat string) (string, map[string]any) {
 	}
 	p := map[string]any{"chat_id": chat, "message_id": e.ID, "parse_mode": "HTML", "reply_markup": map[string]any{"inline_keyboard": [][]any{}}}
 	var body string
-	if refundBlocked(e.refund) || e.refundCard {
+	if e.refund == "refunded" {
+		body = fmt.Sprintf(`✅ <b>已全额退款</b>
+
+💰 退款金额　<b>¥%d.%02d</b>
+🧾 订单号　<code>%s</code>
+🎁 商　品　%s`, e.amount/100, e.amount%100, html.EscapeString(e.id), html.EscapeString(e.name))
+	} else if refundBlocked(e.refund) || e.refundCard {
 		status := map[string]struct{ title, guide string }{
 			"pending":  {"🟠 退款审核中", "发卡及兑换码查看已暂停，请在退款申请消息中审核。"},
 			"approved": {"🟡 退款已批准", "请在微信人工退款，完成后到后台登记退款流水号。"},
-			"refunded": {"✅ 已全额退款", "退款结果已登记，无需重复退款。"},
 			"rejected": {"❌ 退款申请已驳回", "订单已恢复正常处理。"},
 		}[e.refund]
 		body = fmt.Sprintf(`<b>%s · GC</b>
@@ -83,7 +88,8 @@ func (e telegramEdit) payload(chat string) (string, map[string]any) {
 		} else if e.actor != 0 {
 			source = "Telegram"
 		}
-		body += "\n\n操作来源：" + source + "\n处理时间：" + e.at.Time.In(time.FixedZone("CST", 8*3600)).Format("2006-01-02 15:04:05") + "（北京时间）"
+		stamp := e.at.Time.In(time.FixedZone("CST", 8*3600)).Format("2006-01-02 15:04:05")
+		body += "\n\n⚙️ <i>操作来源：" + source + "</i>\n🕒 <i>北京时间：" + stamp + "</i>"
 	}
 	p[field] = body
 	return method, p

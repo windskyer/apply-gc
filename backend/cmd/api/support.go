@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"html"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,6 +15,15 @@ import (
 type supportMessage struct {
 	Staff bool   `json:"staff"`
 	Body  string `json:"body"`
+}
+
+func supportText(visitor, body string) string {
+	return fmt.Sprintf(`💬 <b>网页咨询</b>
+👤 访客 <code>%s</code>
+
+<blockquote>%s</blockquote>
+
+↩️ <i>点「回复」即可答复顾客</i>`, html.EscapeString(visitor), html.EscapeString(body))
 }
 
 func (a *app) supportChat(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +55,12 @@ func (a *app) supportChat(w http.ResponseWriter, r *http.Request) {
 		send, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
 		defer cancel()
 		var sent sentMessage
-		payload := map[string]any{"chat_id": chat, "text": fmt.Sprintf("💬 网页咨询 · %s\n请引用本条消息回复顾客\n──────\n%s", key[:10], body), "link_preview_options": map[string]bool{"is_disabled": true}}
+		payload := map[string]any{
+			"chat_id":              chat,
+			"parse_mode":           "HTML",
+			"text":                 supportText(key[:10], body),
+			"link_preview_options": map[string]bool{"is_disabled": true},
+		}
 		if err := a.telegramCall(send, "sendMessage", payload, &sent); err != nil || sent.ID <= 0 {
 			fail(w, 502, "发送未确认，请稍后重试")
 			return

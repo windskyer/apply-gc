@@ -80,3 +80,11 @@ func checkSupport(t *testing.T, db *sql.DB) {
 		}
 	}
 }
+
+func TestSupportText(t *testing.T) {
+	got := supportText("aa278da6a8", "你好\n<b>&")
+	want := "💬 <b>网页咨询</b>\n👤 访客 <code>aa278da6a8</code>\n\n<blockquote>你好\n&lt;b&gt;&amp;</blockquote>\n\n↩️ <i>点「回复」即可答复顾客</i>"
+	if got != want {
+		t.Fatal(got)
+	}
+}

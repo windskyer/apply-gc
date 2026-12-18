@@ -219,3 +219,11 @@ func TestTelegramEditSource(t *testing.T) {
 		}
 	}
 }
+
+func TestRefundSummary(t *testing.T) {
+	e := telegramEdit{id: "M7M0NF", name: "Apple & GC", amount: 14000, refund: "refunded"}
+	_, p := e.payload("123")
+	if p["text"] != "✅ <b>已全额退款</b>\n\n💰 退款金额　<b>¥140.00</b>\n🧾 订单号　<code>M7M0NF</code>\n🎁 商　品　Apple &amp; GC" {
+		t.Fatal(p)
+	}
+}
