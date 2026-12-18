@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"strings"
 	"time"
@@ -56,8 +57,19 @@ func (e telegramEdit) payload(chat string) (string, map[string]any) {
 	p := map[string]any{"chat_id": chat, "message_id": e.ID, "parse_mode": "HTML", "reply_markup": map[string]any{"inline_keyboard": [][]any{}}}
 	var body string
 	if refundBlocked(e.refund) || e.refundCard {
-		label := map[string]string{"pending": "🟠 退款审核中，暂停发卡", "approved": "待微信人工退款，完成后请在后台登记流水号", "refunded": "✅ 已全额退款", "rejected": "退款申请已驳回"}[e.refund]
-		body = fmt.Sprintf("<b>%s</b>\n订单号 <code>%s</code>\n订单金额 ¥%d.%02d", label, e.id, e.amount/100, e.amount%100)
+		status := map[string]struct{ title, guide string }{
+			"pending":  {"🟠 退款审核中", "发卡及兑换码查看已暂停，请在退款申请消息中审核。"},
+			"approved": {"🟡 退款已批准", "请在微信人工退款，完成后到后台登记退款流水号。"},
+			"refunded": {"✅ 已全额退款", "退款结果已登记，无需重复退款。"},
+			"rejected": {"❌ 退款申请已驳回", "订单已恢复正常处理。"},
+		}[e.refund]
+		body = fmt.Sprintf(`<b>%s · GC</b>
+💰 申请金额　<b>¥ %d.%02d</b>
+
+🧾 订单号　<code>%s</code>
+🎁 商品　%s
+
+%s`, status.title, e.amount/100, e.amount%100, html.EscapeString(e.id), html.EscapeString(e.name), status.guide)
 	} else {
 		body = telegramOrderText(e.id, e.name, e.email, e.amount, e.payment, e.actor, mailConfigured())
 		if e.payment == "review" {
@@ -71,7 +83,7 @@ func (e telegramEdit) payload(chat string) (string, map[string]any) {
 		} else if e.actor != 0 {
 			source = "Telegram"
 		}
-		body += "\n操作来源：" + source + "\n处理时间：" + e.at.Time.In(time.FixedZone("CST", 8*3600)).Format("2006-01-02 15:04:05") + "（北京时间）"
+		body += "\n\n操作来源：" + source + "\n处理时间：" + e.at.Time.In(time.FixedZone("CST", 8*3600)).Format("2006-01-02 15:04:05") + "（北京时间）"
 	}
 	p[field] = body
 	return method, p

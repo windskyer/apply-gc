@@ -137,11 +137,11 @@ func (a *app) telegramRequest(ctx context.Context, method, contentType string, b
 // Telegram supports a small HTML subset; every dynamic field is escaped.
 func telegramOrderText(id, name, email string, amount int64, status string, actor int64, mailEnabled bool) string {
 	title := "🧾 待核实收款"
-	detail := "🔎 <b>核对微信收款记录</b>\n请核对到账金额和付款备注中的订单号。确认收款后将立即发卡。"
+	detail := "🔎 <b>请核对微信到账金额和备注中的订单号</b>\n确认收款后，系统将立即发卡。"
 	switch status {
 	case "confirmed":
 		title = "✅ 已确认收款"
-		detail = "📦 <b>兑换码已交付</b>\n买家可在商城查询订单并复制兑换码。"
+		detail = "📦 <b>兑换码已交付</b>\n买家可在商城查单并复制兑换码。"
 		if mailEnabled {
 			detail += "\n📨 发卡邮件已加入发送队列。"
 		} else {
@@ -149,23 +149,23 @@ func telegramOrderText(id, name, email string, amount int64, status string, acto
 		}
 	case "rejected":
 		title = "❌ 未确认收款"
-		detail = "📦 <b>库存已释放</b>\n订单未通过审核，未发放兑换码。"
+		detail = "📦 <b>库存已释放</b>\n本次未发卡，无需发送兑换码。"
 	}
 	text := fmt.Sprintf(`<b>%s · GC</b>
-💰 订单金额: <b>¥ %d.%02d</b>
+💰 订单金额　<b>¥ %d.%02d</b>
 
-🧾 订单号: <code>%s</code>
-🎁 商品: %s
-📧 邮箱: <code>%s</code>
+🧾 订单号　<code>%s</code>
+🎁 商品　%s
+📧 邮箱　<code>%s</code>
 
 %s`, title, amount/100, amount%100, html.EscapeString(id), html.EscapeString(name), html.EscapeString(email), detail)
 	if actor != 0 {
-		text += fmt.Sprintf("\n\n👤 处理人: <code>%d</code>", actor)
+		text += fmt.Sprintf("\n\n👤 处理人　<code>%d</code>", actor)
 	}
 	return text
 }
 func telegramOrderPayload(chat, id, name, email string, amount int64) map[string]any {
-	return map[string]any{"chat_id": chat, "parse_mode": "HTML", "text": telegramOrderText(id, name, email, amount, "review", 0, false), "reply_markup": map[string]any{"inline_keyboard": [][]any{{map[string]string{"text": "✅ 确认收款", "callback_data": "gc:confirm:" + id}, map[string]string{"text": "❌ 未收款", "callback_data": "gc:reject:" + id}}}}}
+	return map[string]any{"chat_id": chat, "parse_mode": "HTML", "text": telegramOrderText(id, name, email, amount, "review", 0, false), "reply_markup": map[string]any{"inline_keyboard": [][]any{{map[string]string{"text": "✅ 确认收款并发卡", "callback_data": "gc:confirm:" + id}, map[string]string{"text": "❌ 未收款", "callback_data": "gc:reject:" + id}}}}}
 }
 
 func telegramRefundPayload(chat, id, product string, amount int64, delivery, reason string) map[string]any {
@@ -179,11 +179,11 @@ func telegramRefundPayload(chat, id, product string, amount int64, delivery, rea
 		check = "请核对微信到账金额和付款备注中的订单号。"
 	}
 	text := fmt.Sprintf(`<b>↩️ 全额退款申请 · 待审核</b>
-💰 退款金额: <b>¥ %d.%02d</b>
+💰 退款金额　<b>¥ %d.%02d</b>
 
-🧾 订单号: <code>%s</code>
-🎁 商品: %s
-📦 发卡状态: <b>%s</b>
+🧾 订单号　<code>%s</code>
+🎁 商品　%s
+📦 发卡状态　<b>%s</b>
 
 💬 <b>买家说明</b>
 <blockquote>%s</blockquote>

@@ -30,7 +30,7 @@ type deliveryMail struct {
 }
 
 func renderDeliveryMail(id, product string, quantity int, cents int64, codes []string) (text, html string, err error) {
-	data := deliveryMail{mailBrand: mailBrand{Title: "您的礼品卡，已送达。", Preheader: "您的礼品卡已准备好，请打开邮件查看兑换码与订单详情。", Intro: "付款已核实，兑换码已为您准备好。感谢您选择 GC，祝您使用愉快。"}, ID: id, Product: product, Quantity: quantity, Amount: fmt.Sprintf("%d.%02d", cents/100, cents%100), Codes: codes}
+	data := deliveryMail{mailBrand: mailBrand{Title: "您的 Apple 礼品卡已送达", Preheader: "您的礼品卡已准备好，请打开邮件查看兑换码与订单详情。", Intro: "付款已核实。请使用美国地区 Apple 账户兑换下方礼品卡。"}, ID: id, Product: product, Quantity: quantity, Amount: fmt.Sprintf("%d.%02d", cents/100, cents%100), Codes: codes}
 	html, err = renderMailTemplate("delivery", data)
 	if err != nil {
 		return "", "", err
@@ -51,11 +51,40 @@ func renderVerificationMail(code string) (text, html string, err error) {
 	data := struct {
 		mailBrand
 		Code string
-	}{mailBrand{Title: "查看订单，只差一步。", Preheader: "您正在验证购买邮箱，请打开邮件获取验证码。", Intro: "我们收到了您的订单查询请求。请使用下方验证码完成邮箱验证。"}, code}
+	}{mailBrand{Title: "验证购买邮箱", Preheader: "您正在验证购买邮箱，请打开邮件获取验证码。", Intro: "请在 10 分钟内返回商城，输入下方验证码查询订单。"}, code}
 	html, err = renderMailTemplate("verification", data)
 	if err != nil {
 		return "", "", err
 	}
 	text = fmt.Sprintf("GC · 订单查询验证码\n\n%s\n\n10 分钟内有效。返回商城“查询订单”输入以上验证码，即可查看订单和已交付的礼品卡。\n请勿向他人透露。如非本人操作，请忽略本邮件。", code)
 	return text, html, nil
+}
+
+func renderRefundMail(id, product, state, decision string, cents int64) (subject, text, body string, err error) {
+	data := struct {
+		mailBrand
+		ID, Product, Amount, Decision, Guide string
+	}{ID: id, Product: product, Amount: fmt.Sprintf("%d.%02d", cents/100, cents%100)}
+	switch state {
+	case "refunded":
+		data.Title = "已完成全额退款"
+		data.Intro = "商家已完成微信退款，请在微信账单中核对退款记录。"
+		data.Guide = "如未查到退款记录，请提供订单号联系商家核对。"
+	case "rejected":
+		data.Title = "退款申请未通过"
+		data.Intro = "商家已审核您的申请，订单已恢复正常处理。"
+		data.Decision = decision
+		data.Guide = "您可以在商城查询订单状态。如有疑问，请提供订单号联系商家。"
+	default:
+		return "", "", "", fmt.Errorf("unexpected refund mail status %q", state)
+	}
+	data.Preheader = data.Title + "。" + data.Guide
+	subject = "GC · " + data.Title + " · " + id
+	text = fmt.Sprintf("%s\n%s\n\n订单号：%s\n商品：%s\n申请金额：¥ %s", data.Title, data.Intro, id, product, data.Amount)
+	if data.Decision != "" {
+		text += "\n\n未通过原因：" + data.Decision
+	}
+	text += "\n\n" + data.Guide
+	body, err = renderMailTemplate("refund", data)
+	return
 }

@@ -90,3 +90,26 @@ func TestVerificationMailTemplate(t *testing.T) {
 		}
 	}
 }
+
+func TestRefundMail(t *testing.T) {
+	for state, title := range map[string]string{"refunded": "已完成全额退款", "rejected": "退款申请未通过"} {
+		subject, text, body, err := renderRefundMail("ABC123", "A & B", state, "核对 <付款>", 14005)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range []string{subject, text, body} {
+			if !strings.Contains(s, title) || !strings.Contains(s, "ABC123") {
+				t.Errorf("missing refund summary for %s", state)
+			}
+		}
+		if !strings.Contains(body, "cid:gc-banner") || !strings.Contains(body, "A &amp; B") || !strings.Contains(text, "140.05") || !strings.Contains(body, "140.05") {
+			t.Error("missing refund details")
+		}
+		if strings.Contains(body, "<付款>") || strings.Contains(body, "&lt;付款&gt;") != (state == "rejected") || strings.Contains(text, "核对 <付款>") != (state == "rejected") {
+			t.Error("wrong reason or unsafe markup")
+		}
+	}
+	if _, _, _, err := renderRefundMail("ABC123", "GC", "approved", "", 14005); err == nil {
+		t.Error("approval is not a completed refund")
+	}
+}

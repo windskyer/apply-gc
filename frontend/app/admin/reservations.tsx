@@ -1,3 +1,4 @@
+import { AdminDialog } from './admin-dialog';
 import { useEffect, useState } from 'react';
 import { Mail, X } from 'lucide-react';
 import { AdminSessionExpired, api, date, message } from '@/lib/api';
@@ -70,8 +71,8 @@ function ProgressForm({row,enabled,close,saved,expired}:{row:Row;enabled:boolean
  const same=stage===row.stage && estimate===row.eta && note.trim()===row.note;
  const blocked=same && (!!row.sent || row.attempts<6);
  const noStock=stage==='available' && !row.available;
- return <div className="modal-backdrop" onKeyDown={e=>{if(e.key==='Escape'&&!busy)close()}}>
- <form role="dialog" aria-modal="true" aria-labelledby="progress-title" className="modal stack-form progress-form" onSubmit={async e=>{
+ return <AdminDialog titleId="progress-title" busy={busy} close={close}>
+ <form className="modal stack-form progress-form" onSubmit={async e=>{
   e.preventDefault();
   if(busy||blocked||noStock||!enabled)return;
   setBusy(true);
@@ -91,5 +92,5 @@ function ProgressForm({row,enabled,close,saved,expired}:{row:Row;enabled:boolean
   <div className="order-notice">{noStock?'商品暂无可售库存，请先上架并补货。':blocked?'该进度已提交。修改进度或留言后可再次通知。':stage==='available'?'邮件将提醒客户回商城下单，库存和价格以购买时为准。':stage==='cancelled'?'邮件将通知客户本次预约已取消。':'邮件将告知客户正在补货，预计时间可能调整。'}</div>
   {error && <div className="danger" role="alert">{error}</div>}
   <button className="button primary" disabled={busy||blocked||noStock||!enabled}><Mail size={16}/>{busy?'提交中…':same?'重新发送邮件':'保存并发送邮件'}</button>
- </form></div>
+ </form></AdminDialog>
 }

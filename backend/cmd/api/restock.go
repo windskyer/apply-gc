@@ -92,19 +92,19 @@ type restockNotice struct {
 func (n restockNotice) text() string {
 	total := n.price * int64(n.Quantity)
 	return fmt.Sprintf(`<b>🔔 补货预约 · 待跟进</b>
-🧾 预约编号: <code>R%d</code>
-🕒 预约时间: %s（北京时间）
+🧾 预约编号　<code>R%d</code>
+🕒 预约时间　%s（北京时间）
 
-🎁 商品: <b>%s</b>
-🏷 商品 ID: <code>%s</code>
-🎫 面额与数量: $%d × %d 张
-💵 参考单价: ¥%d.%02d
-💰 参考总价: <b>¥%d.%02d</b>
+🎁 商品　<b>%s</b>
+🏷 商品 ID　<code>%s</code>
+🎫 面额与数量　 $%d × %d 张
+💵 参考单价　¥%d.%02d
+💰 参考总价　<b>¥%d.%02d</b>
 
-📧 <b>客户邮箱:</b> <code>%s</code>
+📧 客户邮箱　 <code>%s</code>
 
-📌 <b>到货后请邮件通知客户下单</b>
-仅登记需求，未收款、未锁定库存。`, n.id, n.completedAt(), html.EscapeString(n.name), html.EscapeString(n.ProductID), n.face, n.Quantity, n.price/100, n.price%100, total/100, total%100, html.EscapeString(n.Email))
+📌 <b>到货后请在预约管理中通知客户</b>
+预约无需付款，不锁定库存或价格。`, n.id, n.completedAt(), html.EscapeString(n.name), html.EscapeString(n.ProductID), n.face, n.Quantity, n.price/100, n.price%100, total/100, total%100, html.EscapeString(n.Email))
 }
 
 func restockWorker(ctx context.Context, channel string, send func(context.Context) error) {
@@ -173,7 +173,7 @@ func (n restockNotice) sendConfirmation(ctx context.Context) error {
 		Steps                                          []step
 		Quantity                                       int
 	}{
-		mailBrand: mailBrand{Title: "补货预约已完成", Preheader: "您的补货需求已登记，请保留预约编号。", Intro: "您的需求已登记，当前无需付款。请保留预约编号，方便后续咨询。"},
+		mailBrand: mailBrand{Title: "补货预约已登记", Preheader: "您的补货需求已登记，请保留预约编号。", Intro: "当前无需付款。到货后请回商城下单。请保留预约编号，方便后续咨询。"},
 		ID:        fmt.Sprintf("R%d", n.id), Completed: n.completedAt(), Product: n.name, Quantity: n.Quantity, Total: fmt.Sprintf("%d.%02d", total/100, total%100),
 		UnitPrice: fmt.Sprintf("%d.%02d", n.price/100, n.price%100),
 		Steps: []step{
@@ -186,12 +186,12 @@ func (n restockNotice) sendConfirmation(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	text := fmt.Sprintf("补货预约已完成 · %s\n%s\n预约完成时间：%s（北京时间）\n\n预约明细 · 等待补货\n商品：%s\n参考单价：¥%s / 张\n预约数量：%d 张\n参考总价：¥%s\n", data.ID, data.Intro, data.Completed, data.Product, data.UnitPrice, data.Quantity, data.Total)
+	text := fmt.Sprintf("补货预约已登记 · %s\n%s\n预约完成时间：%s（北京时间）\n\n预约明细 · 等待补货\n商品：%s\n参考单价：¥%s / 张\n预约数量：%d 张\n参考总价：¥%s\n", data.ID, data.Intro, data.Completed, data.Product, data.UnitPrice, data.Quantity, data.Total)
 	for _, step := range data.Steps {
 		text += fmt.Sprintf("\n%d. %s\n%s\n", step.Number, step.Title, step.Detail)
 	}
 	text += "\n" + data.Note
-	return sendMail(ctx, n.Email, "GC · 补货预约已完成 · "+data.ID, text, body)
+	return sendMail(ctx, n.Email, "GC · 补货预约已登记 · "+data.ID, text, body)
 }
 
 func (a *app) sendRestockMail(ctx context.Context) error {

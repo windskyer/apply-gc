@@ -4,12 +4,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Mail, Archive, ArrowLeft, Box, Check, ClipboardList, Eye, EyeOff, Gift, House, LayoutDashboard, LogOut, PackagePlus, RefreshCw, Search, ShieldCheck, Wallet, Upload, X } from 'lucide-react';
 import { Refund, refundLabel, refundBlocked } from '@/lib/api';
 import { Reservations } from './reservations';
+import { AdminDialog } from './admin-dialog';
 import { CardDialog } from './card-dialog';
 import { ProductPicker } from './product-picker';
 import { Brand } from '@/components/brand';
 import { AdminOrder, AdminProduct, AdminSessionExpired, api, date, deliveryStatus, message, money, status } from '@/lib/api';
 type Tab = 'refunds' | 'reservations' | 'orders' | 'products' | 'inventory' | 'stock';
 const blank = { id: '', name: '', face_usd: '', price: '', payment_qr: '', active: true };
+function OrderSummary({order}: {order: AdminOrder}) {
+ return <div className="decision-summary">
+   <strong>¥ {money(order.amount_cents)}</strong>
+   <span>订单 {order.id}</span>
+   <span>{order.email}</span>
+ </div>;
+}
+
 function DeliveryState({ order }: { order: AdminOrder }) {
  const release = order.release_at;
  const [now, setNow] = useState(Date.now);
@@ -63,6 +72,8 @@ export default function Admin() {
  const [loggedIn, setLoggedIn] = useState(false), [checking, setChecking] = useState(true);
  const [showPassword, setShowPassword] = useState(false);
  const [remember, setRemember] = useState(false), [credential, setCredential] = useState(''), [tab, setTab] = useState<Tab>('orders');
+ const [decision, setDecision] = useState<{order: Refund; action: 'approved' | 'rejected' | 'refunded'; reference: string} | null>(null);
+ const [reason, setReason] = useState('');
  const [refunds,setRefunds]=useState<Refund[]>([]);
  const [orders, setOrders] = useState<AdminOrder[]>([]), [products, setProducts] = useState<AdminProduct[]>([]), [product, setProduct] = useState(blank);
  const [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [inventoryProduct, setInventoryProduct] = useState(''), [codes, setCodes] = useState('');
@@ -73,7 +84,7 @@ export default function Admin() {
  }, [loggedIn, notice]);
  const [cardProduct, setCardProduct] = useState<AdminProduct | null>(null);
  const [deleteTarget, setDeleteTarget] = useState<AdminOrder | null>(null);
- const [review, setReview] = useState<{id: string; action: string} | null>(null);
+ const [review, setReview] = useState<{order: AdminOrder; action: 'mail' | 'confirm' | 'reject'} | null>(null);
  const [includeArchived, setIncludeArchived] = useState(false);
  async function load(signal?: AbortSignal, history = includeArchived) {
   const [rows, ps, rs] = await Promise.all([
@@ -86,7 +97,7 @@ export default function Admin() {
    setProducts(ps);
   }
  }
- useAutoRefresh(loggedIn && !busy && !review && !deleteTarget, 8000, async signal => {
+ useAutoRefresh(loggedIn && !busy && !review && !deleteTarget && !decision, 8000, async signal => {
   try {
    await load(signal);
   } catch (e) {
@@ -96,7 +107,6 @@ export default function Admin() {
   }
  });
  async function run(action: () => Promise<void>) { setBusy(true); setNotice(''); try { await action(); } catch (e) { if (e instanceof AdminSessionExpired) resetAdmin(); setNotice(message(e)); } finally { setBusy(false); } }
- useEffect(() => { function escape(e: KeyboardEvent) { if(e.key === 'Escape' && !busy) { setReview(null); setDeleteTarget(null); } } window.addEventListener('keydown', escape); return () => window.removeEventListener('keydown', escape); }, [busy]);
  useEffect(() => {
   let active = true;
   async function restore() {
@@ -121,7 +131,7 @@ export default function Admin() {
    resetAdmin();
   });
  }
- const resetAdmin = useCallback(() => { setCardProduct(null); setLoggedIn(false); setIncludeArchived(false); setRemember(false); setTab('orders'); setQuery(''); setFilter('all'); setInventoryProduct(''); setCredential(''); setOrders([]); setProducts([]); setCodes(''); setProduct(blank); setReview(null); setDeleteTarget(null); setNotice(''); }, []);
+ const resetAdmin = useCallback(() => { setDecision(null); setCardProduct(null); setLoggedIn(false); setIncludeArchived(false); setRemember(false); setTab('orders'); setQuery(''); setFilter('all'); setInventoryProduct(''); setCredential(''); setOrders([]); setProducts([]); setCodes(''); setProduct(blank); setReview(null); setDeleteTarget(null); setNotice(''); }, []);
  const visible = orders.filter(o => (filter === 'all' || o.payment_status === filter) && `${o.id} ${o.email}`.toLowerCase().includes(query.toLowerCase()));
  function uploadQR(file: File) {
   if (!['image/png', 'image/jpeg'].includes(file.type)) {
@@ -197,16 +207,17 @@ export default function Admin() {
  {tab === 'refunds' && <section className="admin-panel padded">
  {!refunds.length && <p>暂无退款申请</p>}
  {refunds.map(f=>{
- function submit(action:string,detail=''){
- if(!confirm(f.ID+' · ¥'+money(f.Amount)+'\n'+(action==='approved'?'确认已核实收款，已发卡密已核查并可作废？通过后请人工退款。':action==='refunded'?'确认微信已退款成功？本操作只登记结果。':'确认驳回并恢复正常订单处理？')))return;
- void run(async()=>{await api('/api/admin/refunds/'+f.ID,{action,detail});await load()});
+ function submit(action: 'approved' | 'rejected' | 'refunded', reference = '') {
+   setNotice('');
+   setReason('');
+   setDecision({order: f, action, reference});
  }
  return <article className="refund-row" key={f.ID+f.Status}>
  <div><strong>{f.ID} · ¥{money(f.Amount)}</strong>　<span className="badge">{refundLabel(f.Status)}</span>
  <p className="muted">{f.Email} · {f.Delivery==='delivered'?'已发卡':'未发卡'} · {date(f.Created)}</p>
  <p>{f.Reason}</p>{f.Decision && <p>驳回原因 · {f.Decision}</p>}{f.Reference && <p>微信退款流水号 · {f.Reference}</p>}</div>
  {f.Status==='pending' && <div><button className="button dark" disabled={busy} onClick={()=>submit('approved')}>核实并同意</button>
- <button className="button secondary" disabled={busy} onClick={()=>{const reason=prompt('请填写发给买家的驳回原因（最多 300 字）')?.trim();if(reason)submit('rejected',reason)}}>驳回</button></div>}
+ <button className="button secondary" disabled={busy} onClick={()=>submit('rejected')}>驳回</button></div>}
  {f.Status==='approved' && <form className="stack-form" onSubmit={e=>{e.preventDefault();submit('refunded',String(new FormData(e.currentTarget).get('reference')).trim())}}>
  <input name="reference" required pattern="[a-zA-Z0-9_\-]{6,64}" aria-label="微信退款流水号" placeholder="微信退款流水号"/>
  <button className="button dark" disabled={busy}>登记已退款</button></form>}
@@ -223,7 +234,7 @@ export default function Admin() {
    setIncludeArchived(enabled);
   });
  }}/>含归档</label>
- <label className="search-field"><Search size={16}/><input aria-label="搜索订单或邮箱" placeholder="搜索订单号 / 邮箱" value={query} onChange={e => setQuery(e.target.value)}/></label><select aria-label="按付款状态筛选" value={filter} onChange={e => setFilter(e.target.value)}>{['all','review','pending','confirmed','rejected','expired'].map(s => <option key={s} value={s}>{s === 'all' ? '全部状态' : status(s)}</option>)}</select></div></div><div className="table-scroll"><table className="orders-table"><thead><tr><th>订单 / 创建时间</th><th>购买邮箱</th><th>金额</th><th>付款状态</th><th>交付状态</th><th>发卡邮件</th><th>操作</th></tr></thead><tbody>{visible.map(o => <tr key={o.id}><td data-field="title"><b className="mono">{o.id}</b> {o.archived && <span className="badge">已归档</span>}<small>{date(o.created_at)}</small></td><td data-field="email" data-label="购买邮箱">{o.email}</td><td data-field="price" className="nowrap">¥ {money(o.amount_cents)}</td><td data-field="payment" data-label="付款状态"><span className={`badge ${o.payment_status}`}>{status(o.payment_status)}</span></td><td data-field="delivery" data-label="交付状态">{refundBlocked(o.refund_status)?refundLabel(o.refund_status):<DeliveryState order={o}/>}</td><td data-field="mail" data-label="发卡邮件"><span className={`badge ${o.mail_status === 'sent' ? 'confirmed' : o.mail_status === 'retrying' || o.mail_status === 'unconfigured' ? 'rejected' : ''}`}>{({sent:'已提交',queued:'等待发送',retrying:'发送失败，待重试',not_queued:'尚未发送',not_ready:'待确认收款',unconfigured:'邮件服务未配置'})[o.mail_status] || '尚未发送'}</span></td><td data-field="actions"><div className="row-actions">{refundBlocked(o.refund_status)?<button className="text-button" onClick={()=>setTab('refunds')}>查看退款</button>:<>{o.payment_status === 'confirmed' && o.delivery_status === 'delivered' && <button disabled={busy} className="text-button" onClick={() => setReview({id:o.id,action:'mail'})}>{o.mail_status === 'sent' ? '重发邮件' : '发送邮件'}</button>}{o.payment_status === 'review' && <><button disabled={busy} className="text-button" onClick={() => setReview({ id:o.id,action:'confirm' })}>确认收款</button><button disabled={busy} className="text-button danger" onClick={() => setReview({ id:o.id,action:'reject' })}>未收到款</button></>}{!o.archived && <button disabled={busy || !['confirmed','rejected','expired'].includes(o.payment_status)} title={['confirmed','rejected','expired'].includes(o.payment_status) ? '从默认列表归档' : '请先处理订单后再归档'} className="text-button danger" onClick={() => setDeleteTarget(o)}><Archive size={14}/>归档</button>}</>}</div></td></tr>)}</tbody></table>{!visible.length && <div className="empty-state"><ClipboardList/><h3>{orders.length ? '没有匹配的订单' : '还没有订单'}</h3><p>{orders.length ? '试试其他关键词或付款状态。' : '买家创建订单后，会在这里展示。'}</p></div>}</div></section>}
+ <label className="search-field"><Search size={16}/><input aria-label="搜索订单或邮箱" placeholder="搜索订单号 / 邮箱" value={query} onChange={e => setQuery(e.target.value)}/></label><select aria-label="按付款状态筛选" value={filter} onChange={e => setFilter(e.target.value)}>{['all','review','pending','confirmed','rejected','expired'].map(s => <option key={s} value={s}>{s === 'all' ? '全部状态' : status(s)}</option>)}</select></div></div><div className="table-scroll"><table className="orders-table"><thead><tr><th>订单 / 创建时间</th><th>购买邮箱</th><th>金额</th><th>付款状态</th><th>交付状态</th><th>发卡邮件</th><th>操作</th></tr></thead><tbody>{visible.map(o => <tr key={o.id}><td data-field="title"><b className="mono">{o.id}</b> {o.archived && <span className="badge">已归档</span>}<small>{date(o.created_at)}</small></td><td data-field="email" data-label="购买邮箱">{o.email}</td><td data-field="price" className="nowrap">¥ {money(o.amount_cents)}</td><td data-field="payment" data-label="付款状态"><span className={`badge ${o.payment_status}`}>{status(o.payment_status)}</span></td><td data-field="delivery" data-label="交付状态">{refundBlocked(o.refund_status)?refundLabel(o.refund_status):<DeliveryState order={o}/>}</td><td data-field="mail" data-label="发卡邮件"><span className={`badge ${o.mail_status === 'sent' ? 'confirmed' : o.mail_status === 'retrying' || o.mail_status === 'unconfigured' ? 'rejected' : ''}`}>{({sent:'已提交',queued:'等待发送',retrying:'发送失败，待重试',not_queued:'尚未发送',not_ready:'待确认收款',unconfigured:'邮件服务未配置'})[o.mail_status] || '尚未发送'}</span></td><td data-field="actions"><div className="row-actions">{refundBlocked(o.refund_status)?<button className="text-button" onClick={()=>setTab('refunds')}>查看退款</button>:<>{o.payment_status === 'confirmed' && o.delivery_status === 'delivered' && <button disabled={busy} className="text-button" onClick={() => { setNotice(''); setReview({order: o, action: 'mail'}); }}>{o.mail_status === 'sent' ? '重发邮件' : '发送邮件'}</button>}{o.payment_status === 'review' && <><button disabled={busy} className="text-button" onClick={() => { setNotice(''); setReview({order: o, action: 'confirm'}); }}>确认收款</button><button disabled={busy} className="text-button danger" onClick={() => { setNotice(''); setReview({order: o, action: 'reject'}); }}>未收到款</button></>}{!o.archived && <button disabled={busy || !['confirmed','rejected','expired'].includes(o.payment_status)} title={['confirmed','rejected','expired'].includes(o.payment_status) ? '从默认列表归档' : '请先处理订单后再归档'} className="text-button danger" onClick={() => { setNotice(''); setDeleteTarget(o); }}><Archive size={14}/>归档</button>}</>}</div></td></tr>)}</tbody></table>{!visible.length && <div className="empty-state"><ClipboardList/><h3>{orders.length ? '没有匹配的订单' : '还没有订单'}</h3><p>{orders.length ? '试试其他关键词或付款状态。' : '买家创建订单后，会在这里展示。'}</p></div>}</div></section>}
  {tab === 'products' && <div className="admin-form-grid"><section className="admin-panel padded"><h2>{product.id ? '商品配置' : '添加商品'}</h2><p className="field-note">相同商品 ID 会更新已有商品，包括已下架商品。</p><form className="stack-form" onSubmit={e => { e.preventDefault(); void run(async () => { await api('/api/admin/products', { id:product.id,name:product.name,face_usd:Number(product.face_usd),price_cents:Math.round(Number(product.price)*100),active:product.active,payment_qr:product.payment_qr }); await load(); setNotice('商品已保存'); }); }}><label>商品 ID<input required placeholder="例如 us25" value={product.id} onChange={e => setProduct({...product,id:e.target.value})}/></label><label>商品名称<input required placeholder="Apple 美区 $25 礼品卡" value={product.name} onChange={e => setProduct({...product,name:e.target.value})}/></label><div className="two-fields"><label>美元面额（USD）<input required type="number" min="1" step="1" value={product.face_usd} onChange={e => setProduct({...product,face_usd:e.target.value})}/></label><label>人民币售价（元）<input required type="number" min="0.01" step="0.01" max="1000000" value={product.price} onChange={e => setProduct({...product,price:e.target.value})}/></label></div>
  <div className="qr-field">
   <label htmlFor="payment-qr">商品收款码路径</label>
@@ -271,5 +282,42 @@ export default function Admin() {
   </>}
  </section>
  </div></div>}
- {notice && <div className="notice" role="status">{notice}<button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></div>}</main></div>{cardProduct && <CardDialog product={cardProduct} close={() => setCardProduct(null)} expired={resetAdmin} refreshStock={load}/>}{deleteTarget && <div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="delete-order-title"><button className="modal-close text-button" aria-label="关闭" disabled={busy} onClick={() => setDeleteTarget(null)}><X size={20}/></button><Archive size={30}/><h2 id="delete-order-title">归档这笔订单？</h2><p className="mono">{deleteTarget.id}</p><p>归档后，勾选「含归档」仍可查看这笔订单。买家查单和已交付的兑换码不受影响。</p><div className="row-actions"><button autoFocus className="button secondary" disabled={busy} onClick={() => setDeleteTarget(null)}>取消</button><button className="button primary" disabled={busy} onClick={() => void run(async () => { await api(`/api/admin/orders/${encodeURIComponent(deleteTarget.id)}/delete`,{}); setDeleteTarget(null); await load(); setNotice('订单已归档'); })}>{busy ? '正在归档…' : '确认归档'}</button></div></section></div>}{review && <div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="review-title"><button className="modal-close text-button" aria-label="关闭" disabled={busy} onClick={() => setReview(null)}><X size={20}/></button><ShieldCheck size={30}/><h2 id="review-title">{review.action === 'mail' ? '发送礼品卡到客户邮箱？' : review.action === 'confirm' ? '确认实际到账并发卡？' : '确认未收到付款？'}</h2><p className="mono">{review.id}</p><p>{review.action === 'mail' ? '将本订单已分配的礼品卡兑换码发送到购买邮箱。重发可能使客户再次收到相同的兑换码。' : '请先核对微信收款记录、订单金额及备注，再提交审核结果。'}</p><div className="row-actions"><button className="button secondary" disabled={busy} autoFocus onClick={() => setReview(null)}>返回核对</button><button className="button primary" disabled={busy} onClick={() => void run(async () => { if (review.action === 'mail') { await api(`/api/admin/orders/${encodeURIComponent(review.id)}/send-mail`,{}); } else { await api('/api/admin/review',{order_id:review.id,action:review.action,actor:0}); } setReview(null); await load(); setNotice(review.action === 'mail' ? '发卡邮件已加入发送队列，请刷新查看状态' : '审核结果已提交'); })}>{busy ? '正在提交…' : '确认提交'}</button></div></section></div>}</div>;
+ {notice && !decision && !review && !deleteTarget && <div className="notice" role="status">{notice}<button aria-label="关闭提示" onClick={() => setNotice('')}>×</button></div>}</main></div>{cardProduct && <CardDialog product={cardProduct} close={() => setCardProduct(null)} expired={resetAdmin} refreshStock={load}/>}
+ {decision && <AdminDialog titleId="decision-title" busy={busy} close={() => setDecision(null)}>
+   <form className="modal stack-form" onSubmit={event => {
+     event.preventDefault();
+     const {order, action, reference} = decision;
+     if (busy || (action === 'rejected' && !reason.trim())) return;
+     void run(async () => {
+       await api('/api/admin/refunds/' + order.ID, {action, detail: action === 'rejected' ? reason.trim() : reference});
+       setDecision(null);
+       await load();
+       setNotice({approved: '已同意申请，请在微信退款后登记流水号', rejected: '已驳回退款申请', refunded: '退款结果已登记'}[action]);
+     });
+   }}>
+     <button type="button" className="modal-close text-button" aria-label="关闭" disabled={busy} onClick={() => setDecision(null)}><X size={20}/></button>
+     <h2 id="decision-title">{{approved: '同意全额退款？', rejected: '驳回退款申请？', refunded: '登记退款结果？'}[decision.action]}</h2>
+     <div className="decision-summary">
+       <strong>¥ {money(decision.order.Amount)}</strong>
+       订单 {decision.order.ID} · {decision.order.Delivery === 'delivered' ? '已发卡' : '未发卡'}
+       <span>{decision.order.Email}</span>
+       <span>买家说明　{decision.order.Reason}</span>
+     </div>
+     {decision.action === 'rejected' ?
+       <label>驳回原因 · 将通过邮件发送给买家
+         <textarea required rows={3} maxLength={300} disabled={busy} value={reason} onChange={e => setReason(e.target.value)} placeholder="说明驳回原因及后续处理方式（最多 300 字）"/>
+         驳回后将恢复正常订单处理。
+       </label> : decision.action === 'approved' ?
+       <p>请确认微信已收款，已发出的兑换码已核查且可作废。同意后仍需在微信手动退款，并回到这里登记流水号。</p> :
+       <p>微信退款流水号 <strong>{decision.reference}</strong><br/>请确认微信已退款成功。此操作仅登记结果并通知买家。</p>}
+     {notice && <p role="alert">{notice}</p>}
+     <div className="row-actions">
+       <button type="button" className="button secondary" disabled={busy} onClick={() => setDecision(null)}>返回核对</button>
+       <button className="button primary" disabled={busy || (decision.action === 'rejected' && !reason.trim())}>
+         {busy ? '正在提交…' : {approved: '确认同意', rejected: '确认驳回', refunded: '确认登记'}[decision.action]}
+       </button>
+     </div>
+   </form>
+ </AdminDialog>}
+ {deleteTarget && <AdminDialog titleId="delete-order-title" busy={busy} close={()=>setDeleteTarget(null)}><section className="modal"><button className="modal-close text-button" aria-label="关闭" disabled={busy} onClick={() => setDeleteTarget(null)}><X size={20}/></button><Archive size={30}/><h2 id="delete-order-title">归档这笔订单？</h2><OrderSummary order={deleteTarget}/><p>归档后，勾选「含归档」仍可查看这笔订单。买家查单和已交付的兑换码不受影响。</p>{notice && <p role="alert">{notice}</p>}<div className="row-actions"><button autoFocus className="button secondary" disabled={busy} onClick={() => setDeleteTarget(null)}>取消</button><button className="button primary" disabled={busy} onClick={() => void run(async () => { await api(`/api/admin/orders/${encodeURIComponent(deleteTarget.id)}/delete`,{}); setDeleteTarget(null); await load(); setNotice('订单已归档'); })}>{busy ? '正在归档…' : '确认归档'}</button></div></section></AdminDialog>}{review && <AdminDialog titleId="review-title" busy={busy} close={()=>setReview(null)}><section className="modal"><button className="modal-close text-button" aria-label="关闭" disabled={busy} onClick={() => setReview(null)}><X size={20}/></button><ShieldCheck size={30}/><h2 id="review-title">{review.action === 'mail' ? '发送礼品卡到客户邮箱？' : review.action === 'confirm' ? '确认实际到账并发卡？' : '确认未收到付款？'}</h2><OrderSummary order={review.order}/><p>{review.action === 'mail' ? '将本订单已分配的礼品卡兑换码发送到购买邮箱。重发可能使客户再次收到相同的兑换码。' : review.action === 'confirm' ? '请核对微信到账金额和备注中的订单号。确认后将立即发卡。' : '请再次核对微信收款记录。确认未收款后将释放库存，不会发卡。'}</p>{notice && <p role="alert">{notice}</p>}<div className="row-actions"><button className="button secondary" disabled={busy} autoFocus onClick={() => setReview(null)}>返回核对</button><button className="button primary" disabled={busy} onClick={() => void run(async () => { if (review.action === 'mail') { await api(`/api/admin/orders/${encodeURIComponent(review.order.id)}/send-mail`,{}); } else { await api('/api/admin/review',{order_id:review.order.id,action:review.action,actor:0}); } setReview(null); await load(); setNotice(review.action === 'mail' ? '发卡邮件已加入发送队列，请刷新查看状态' : '审核结果已提交'); })}>{busy ? '正在提交…' : review.action === 'mail' ? '确认发送' : review.action === 'confirm' ? '确认收款并发卡' : '确认未收款'}</button></div></section></AdminDialog>}</div>;
 }

@@ -1,6 +1,6 @@
 {{define "verification"}}{{template "header" .}}
 <p style="margin:0 0 14px;color:#245e47;font-size:12px;font-weight:700;letter-spacing:2px;">订单查询验证码</p>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f0f5ec;border:1px dashed #a6bba1;border-radius:10px;"><tr><td align="center" style="padding:28px 12px;"><div style="font-family:Consolas,Menlo,monospace;font-size:32px;font-weight:700;letter-spacing:6px;line-height:1.5;color:#245e47;">{{.Code}}</div><p style="margin:12px 0 0;font-size:12px;line-height:1.8;color:#657560;">10 分钟内有效 · 仅限本次邮箱验证使用</p></td></tr></table>
-<h2 style="margin:26px 0 12px;font-size:16px;">下一步</h2><p style="margin:0;font-size:13px;line-height:2;color:#657060;">返回商城的“查询订单”，输入以上 6 位验证码，即可查看您的订单和已交付的礼品卡。</p>
-<p style="margin:20px 0 0;padding:14px 16px;background:#fafbf7;border-radius:8px;font-size:12px;line-height:1.9;color:#7c837c;">请勿向任何人透露验证码。如非您本人操作，请忽略本邮件。</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f0f5ec;border:1px dashed #a6bba1;border-radius:10px;"><tr><td align="center" style="padding:28px 12px;"><div style="font-family:Consolas,Menlo,monospace;font-size:32px;font-weight:700;letter-spacing:6px;line-height:1.5;color:#245e47;">{{.Code}}</div><p style="margin:12px 0 0;font-size:12px;line-height:1.8;color:#657560;">10 分钟内有效 · 仅用于查询订单</p></td></tr></table>
+<h2 style="margin:26px 0 12px;font-size:16px;">如何查询订单</h2><p style="margin:0;font-size:13px;line-height:2;color:#657060;">返回商城的“查询订单”，输入以上 6 位验证码，即可查看您的订单和已交付的礼品卡。</p>
+<p style="margin:20px 0 0;padding:14px 16px;background:#fafbf7;border-radius:8px;font-size:12px;line-height:1.9;color:#57665c;">请勿向任何人透露验证码。如非您本人操作，请忽略本邮件。</p>
 {{template "footer" .}}{{end}}

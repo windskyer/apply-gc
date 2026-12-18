@@ -317,7 +317,7 @@ func (a *app) sendMailJob(ctx context.Context) {
 		slog.Error("mail_job.failed", "stage", "render_template", "order_id", id, "error", e)
 		return
 	}
-	e = sendMail(ctx, email, "您的 Apple 礼品卡已送达 · "+product, text, html)
+	e = sendMail(ctx, email, "GC · 礼品卡已送达 · "+product, text, html)
 	if e != nil {
 		slog.Error("mail_job.failed", "stage", "send_mail", "job_id", jid, "order_id", id, "attempt", attempts+1, "retry_seconds", 300, "error", e)
 	}

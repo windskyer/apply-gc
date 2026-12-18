@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -185,7 +184,6 @@ func (a *app) sendRefundJob(ctx context.Context) {
 		}
 		return
 	}
-	body := fmt.Sprintf("订单 %s · 全额退款 ¥%d.%02d", id, amount/100, amount%100)
 	if kind == "refund_tg" {
 		var sent sentMessage
 		payload := telegramRefundPayload(a.chat, id, product, amount, delivery, reason)
@@ -194,12 +192,11 @@ func (a *app) sendRefundJob(ctx context.Context) {
 			err = sent.save(ctx, tx, a.chat, id, true)
 		}
 	} else {
-		if state == "refunded" {
-			body += "\n商家已完成退款，请核对微信账单。"
-		} else {
-			body += "\n退款申请未通过，原因：" + decision
+		var subject, text, body string
+		subject, text, body, err = renderRefundMail(id, product, state, decision, amount)
+		if err == nil {
+			err = sendMail(ctx, email, subject, text, body)
 		}
-		err = sendMail(ctx, email, "订单退款处理结果", body)
 	}
 	if err != nil {
 		slog.Warn("refund_job.retry", "order_id", id, "kind", kind)
