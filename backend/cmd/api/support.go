@@ -18,12 +18,9 @@ type supportMessage struct {
 }
 
 func supportText(visitor, body string) string {
-	return fmt.Sprintf(`💬 <b>网页咨询</b>
-👤 访客 <code>%s</code>
-
-<blockquote>%s</blockquote>
-
-↩️ <i>点「回复」即可答复顾客</i>`, html.EscapeString(visitor), html.EscapeString(body))
+	return fmt.Sprintf(`🌐 <b>网页咨询</b> · 👤 <code>#%s</code>
+<blockquote>💬 %s</blockquote>
+↩️ <i>回复此消息联系顾客</i>`, html.EscapeString(visitor), html.EscapeString(body))
 }
 
 func (a *app) supportChat(w http.ResponseWriter, r *http.Request) {
