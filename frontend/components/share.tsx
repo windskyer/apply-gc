@@ -36,7 +36,7 @@ export function ShareButton({ product }: { product?: Product }) {
 function ShareDialog({product, close}: {product?: Product; close: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const qr = useRef<HTMLCanvasElement>(null);
-  const link = useRef<HTMLInputElement>(null);
+  const [showLink, setShowLink] = useState(false);
   const [selected, setSelected] = useState('copy');
   function action(name: string, run?: () => void) {
     return {
@@ -98,9 +98,10 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(url);
+      setShowLink(false);
       setStatus('链接已复制，可以粘贴给好友。');
     } catch {
-      link.current?.select();
+      setShowLink(true);
       setStatus('请长按或手动复制已选中的链接。');
     }
   }
@@ -129,7 +130,7 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
         {typeof navigator.share === 'function' && <button type="button" {...action('native', share)}><Share2 size={16}/>系统分享</button>}
         <a {...action('telegram')} href={telegram} target="_blank" rel="noopener noreferrer"><Send size={16}/>Telegram</a>
       </div>
-      <input aria-label="分享链接" readOnly ref={link} value={url} onFocus={e => e.target.select()}/>
+      {showLink && <input aria-label="分享链接" readOnly autoFocus value={url} onFocus={e => e.target.select()}/>}
       <p role="status">{status || '仅分享公开页面，不包含订单或兑换码。'}</p>
     </section>
   </dialog>;
