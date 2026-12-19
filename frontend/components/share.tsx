@@ -36,7 +36,7 @@ export function ShareButton({ product }: { product?: Product }) {
 function ShareDialog({product, close}: {product?: Product; close: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const qr = useRef<HTMLCanvasElement>(null);
-  const [showLink, setShowLink] = useState(false);
+  const [showCopyText, setShowCopyText] = useState(false);
   const [selected, setSelected] = useState('copy');
   function action(name: string, run?: () => void) {
     return {
@@ -52,7 +52,7 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
   const [status, setStatus] = useState('');
   const title = product ? `Apple 美区 $${product.face_usd} 礼品卡` : 'Apple 美区礼品卡';
   const text = `${title}\n${aiShareCopy}\n微信付款，人工核实后交付兑换码。`;
-  const url = shareURL('copy', product);
+  const copyText = `${text}\n${shareURL('copy', product)}`;
   const telegram = telegramShareLink(text, product);
 
   useEffect(() => {
@@ -101,12 +101,12 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(url);
-      setShowLink(false);
-      setStatus('链接已复制，可以粘贴给好友。');
+      await navigator.clipboard.writeText(copyText);
+      setShowCopyText(false);
+      setStatus('文案和链接已复制，可以粘贴给好友。');
     } catch {
-      setShowLink(true);
-      setStatus('请长按或手动复制已选中的链接。');
+      setShowCopyText(true);
+      setStatus('请长按或手动复制已选中的文案和链接。');
     }
   }
 
@@ -128,15 +128,15 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
       <QRCodeCanvas ref={qr} hidden value={shareURL('poster', product)} size={450} marginSize={4} level="M"/>
       {poster && <img className="share-poster" src={poster} alt={title + '。' + aiShareCopy + '扫码查看价格和库存'}/>}
       {poster === null && <div className="share-poster poster-loading" role="status">正在生成海报…</div>}
-      <p>{poster === '' ? '海报加载失败，仍可复制链接分享。' : '保存海报发到微信，好友扫码即可选购。'}</p>
+      <p>{poster === '' ? '海报加载失败，仍可复制文案和链接分享。' : '保存海报发到微信，好友扫码即可选购。'}</p>
       <div className="share-actions">
-        <button type="button" {...action('copy', copy)}><Link2 size={16}/>复制链接</button>
+        <button type="button" {...action('copy', copy)}><Link2 size={16}/>复制文案和链接</button>
         {poster === null && <button type="button" className="button secondary" disabled><Download size={16}/>保存海报</button>}
         {poster && <a {...action('poster')} download="GC-礼品卡.png" href={poster}><Download size={16}/>保存海报</a>}
         {typeof navigator.share === 'function' && <button type="button" {...action('native', share)}><Share2 size={16}/>系统分享</button>}
         <a {...action('telegram')} href={telegram} target="_blank" rel="noopener noreferrer"><Send size={16}/>Telegram</a>
       </div>
-      {showLink && <input aria-label="分享链接" readOnly autoFocus value={url} onFocus={e => e.target.select()}/>}
+      {showCopyText && <textarea aria-label="分享文案和链接" rows={7} readOnly autoFocus value={copyText} onFocus={e => e.target.select()}/>}
       <p role="status">{status || '仅分享公开页面，不包含订单或兑换码。'}</p>
     </section>
   </dialog>;

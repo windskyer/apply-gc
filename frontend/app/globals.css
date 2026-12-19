@@ -325,7 +325,7 @@ dialog .button{font-size:14px;min-height:42px}
 .share-actions{margin:16px 0 12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .share-actions .button{padding:8px 4px;gap:6px;font-size:13px}
 .share-actions :last-child:nth-child(odd){grid-column:1/-1}
-.share-dialog input{width:100%;font-size:12px;color:#526058;background:var(--paper);padding:9px 12px;border-radius:8px;border:1px solid var(--line)}
+.share-dialog textarea{width:100%;font-size:12px;color:#526058;background:var(--paper);padding:9px 12px;border-radius:8px;border:1px solid var(--line)}
 @media(max-width:460px){.share-dialog section{padding:16px}.selected-summary .share-trigger{padding:8px}}
 @media(max-width:360px){.store-header .brand-sub{display:none}.selected-summary .share-trigger span{display:none}}
 
