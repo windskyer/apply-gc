@@ -319,6 +319,8 @@ dialog .button{font-size:14px;min-height:42px}
 .share-dialog .checkout-heading{margin-bottom:14px}
 .share-dialog h2{font-size:20px;letter-spacing:0}
 .share-poster{display:block;margin:auto;width:min(230px,35dvh);max-width:100%;border-radius:14px;border:1px solid var(--line)}
+.share-dialog .share-poster{aspect-ratio:5/6}
+.poster-loading{display:grid;place-items:center;background:#fafbf7;color:#56675e;font-size:13px}
 .share-dialog p{font-size:12px;line-height:1.6;color:#56675e;text-align:center;margin-top:10px}
 .share-actions{margin:16px 0 12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .share-actions .button{padding:8px 4px;gap:6px;font-size:13px}

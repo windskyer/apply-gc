@@ -48,7 +48,7 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
     };
   }
 
-  const [poster, setPoster] = useState('');
+  const [poster, setPoster] = useState<string | null>(null);
   const [status, setStatus] = useState('');
   const title = product ? `Apple 美区 $${product.face_usd} 礼品卡` : 'Apple 美区礼品卡';
   const text = `${title}\n${aiShareCopy}\n微信付款，人工核实后交付兑换码。`;
@@ -68,7 +68,7 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
       canvas.width = 900;
       canvas.height = 1080;
       const ctx = canvas.getContext('2d');
-      if (!ctx || !qr.current) return;
+      if (!ctx || !qr.current) return setPoster('');
       ctx.fillStyle = '#fafbf7';
       ctx.fillRect(0, 0, 900, 1080);
       ctx.drawImage(banner, 0, 0, 900, 210);
@@ -88,9 +88,13 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
       ctx.fillStyle = '#53695f';
       ctx.font = '28px sans-serif';
       ctx.fillText(location.host + '  ·  第三方独立商店', 450, 1020, 830);
-      setPoster(canvas.toDataURL('image/png'));
+      try {
+        setPoster(canvas.toDataURL('image/png'));
+      } catch {
+        setPoster('');
+      }
     };
-    banner.onerror = () => setStatus('海报加载失败，仍可复制链接分享。');
+    banner.onerror = () => setPoster('');
     banner.src = '/gc-share.png';
     return () => { banner.onload = banner.onerror = null; };
   }, [title]);
@@ -123,9 +127,11 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
       </div>
       <QRCodeCanvas ref={qr} hidden value={shareURL('poster', product)} size={450} marginSize={4} level="M"/>
       {poster && <img className="share-poster" src={poster} alt={title + '。' + aiShareCopy + '扫码查看价格和库存'}/>}
-      <p>保存海报发到微信，好友扫码即可选购。</p>
+      {poster === null && <div className="share-poster poster-loading" role="status">正在生成海报…</div>}
+      <p>{poster === '' ? '海报加载失败，仍可复制链接分享。' : '保存海报发到微信，好友扫码即可选购。'}</p>
       <div className="share-actions">
         <button type="button" {...action('copy', copy)}><Link2 size={16}/>复制链接</button>
+        {poster === null && <button type="button" className="button secondary" disabled><Download size={16}/>保存海报</button>}
         {poster && <a {...action('poster')} download="GC-礼品卡.png" href={poster}><Download size={16}/>保存海报</a>}
         {typeof navigator.share === 'function' && <button type="button" {...action('native', share)}><Share2 size={16}/>系统分享</button>}
         <a {...action('telegram')} href={telegram} target="_blank" rel="noopener noreferrer"><Send size={16}/>Telegram</a>
