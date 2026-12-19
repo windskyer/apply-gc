@@ -182,7 +182,9 @@ function Store() {
     <main className="store-main"><section className="gift-hero" aria-labelledby="gift-heading">
       <div className="eyebrow">APPLE GIFT CARD · US</div>
       <h1 id="gift-heading">Apple <span>美区礼品卡</span></h1>
-      <p>仅适用于美国地区 Apple 账户。<br className="gift-break"/>微信付款，人工核实后交付兑换码。</p>
+      <p className="ai-subscriptions">用礼品卡订阅 <strong>ChatGPT Plus</strong>、<strong>Claude Pro</strong> 等 AI 服务</p>
+      <p>充值美区 Apple 账户后，可用余额支付支持的 App 内订阅。<br/>请先确认 App 内的订阅选项和可用付款方式。</p>
+      <p className="delivery-note">仅限美区 Apple 账户 · 微信付款，人工核实后发码</p>
       <GiftCarousel/>
       <div className="gift-choices" aria-busy={loadingStock}>
         {loadingStock ? <div role="status" aria-label="正在加载可选面额">
