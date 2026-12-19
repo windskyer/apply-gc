@@ -49,7 +49,6 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
   }
 
   const [poster, setPoster] = useState('');
-  const [posterFile, setPosterFile] = useState<File | null>(null);
   const [status, setStatus] = useState('');
   const title = product ? `Apple 美区 $${product.face_usd} 礼品卡` : 'Apple 美区礼品卡';
   const text = `${title}\n${aiShareCopy}\n微信付款，人工核实后交付兑换码。`;
@@ -64,7 +63,6 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
 
   useEffect(() => {
     const banner = new Image();
-    let active = true;
     banner.onload = () => {
       const canvas = document.createElement('canvas');
       canvas.width = 900;
@@ -91,29 +89,11 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
       ctx.font = '28px sans-serif';
       ctx.fillText(location.host + '  ·  第三方独立商店', 450, 1020, 830);
       setPoster(canvas.toDataURL('image/png'));
-      if (typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
-        canvas.toBlob(blob => {
-          if (!active || !blob) return;
-          const file = new File([blob], 'GC-礼品卡.png', { type: 'image/png' });
-          if (navigator.canShare({ files: [file] })) setPosterFile(file);
-        }, 'image/png');
-      }
     };
     banner.onerror = () => setStatus('海报加载失败，仍可复制链接分享。');
     banner.src = '/gc-share.png';
-    return () => { active = false; banner.onload = banner.onerror = null; };
+    return () => { banner.onload = banner.onerror = null; };
   }, [title]);
-
-  async function sharePoster() {
-    if (!posterFile) return;
-    setStatus('');
-    try {
-      await navigator.share({ files: [posterFile] });
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return;
-      setStatus('图片分享失败，请保存海报后在 Telegram 中发送。');
-    }
-  }
 
   async function copy() {
     try {
@@ -142,13 +122,12 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
       </div>
       <QRCodeCanvas ref={qr} hidden value={shareURL('poster', product)} size={450} marginSize={4} level="M"/>
       {poster && <img className="share-poster" src={poster} alt={title + '。' + aiShareCopy + '扫码查看价格和库存'}/>}
-      {poster && <p>{posterFile ? '点击「分享海报」，在系统菜单中选择 Telegram 或微信。' : '请保存海报，再到 Telegram 或微信中发送图片。'}</p>}
+      <p>保存海报发到微信，好友扫码即可选购。</p>
       <div className="share-actions">
         <button type="button" {...action('copy', copy)}><Link2 size={16}/>复制链接</button>
         {poster && <a {...action('poster')} download="GC-礼品卡.png" href={poster}><Download size={16}/>保存海报</a>}
         {typeof navigator.share === 'function' && <button type="button" {...action('native', share)}><Share2 size={16}/>系统分享</button>}
-        {posterFile && <button type="button" {...action('image', sharePoster)}><Send size={16}/>分享海报</button>}
-        <a {...action('telegram')} href={telegram} target="_blank" rel="noopener noreferrer"><Send size={16}/>Telegram 链接</a>
+        <a {...action('telegram')} href={telegram} target="_blank" rel="noopener noreferrer"><Send size={16}/>Telegram</a>
       </div>
       <input aria-label="分享链接" readOnly ref={link} value={url} onFocus={e => e.target.select()}/>
       <p role="status">{status || '仅分享公开页面，不包含订单或兑换码。'}</p>
