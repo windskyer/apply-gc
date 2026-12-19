@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, Link2, Send, Share2, X } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import type { Product } from '@/lib/api';
+import { aiShareCopy } from '@/lib/share-copy';
 
 function shareURL(channel: string, product?: Product) {
   const url = new URL('/', location.origin);
@@ -15,11 +16,10 @@ function shareURL(channel: string, product?: Product) {
   return url.href;
 }
 
-function telegramShareLink(product?: Product) {
+function telegramShareLink(text: string, product?: Product) {
   // Encode spaces as %20 so Telegram clients don't display literal plus signs.
   const url = encodeURIComponent(shareURL('telegram', product));
-  const caption = product ? encodeURIComponent(`🎁 面额 ${product.face_usd} 美元`) : '';
-  return `https://t.me/share/url?url=${url}${caption ? '&text=' + caption : ''}`;
+  return `https://t.me/share/url?url=${url}&text=${encodeURIComponent('🎁 ' + text)}`;
 }
 
 export function ShareButton({ product }: { product?: Product }) {
@@ -51,9 +51,9 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
   const [poster, setPoster] = useState('');
   const [status, setStatus] = useState('');
   const title = product ? `Apple 美区 $${product.face_usd} 礼品卡` : 'Apple 美区礼品卡';
-  const text = `${title} · 微信付款，人工核实后交付兑换码。`;
+  const text = `${title}\n${aiShareCopy}\n微信付款，人工核实后交付兑换码。`;
   const url = shareURL('copy', product);
-  const telegram = telegramShareLink(product);
+  const telegram = telegramShareLink(text, product);
 
   useEffect(() => {
     const el = dialog.current!;
@@ -75,9 +75,12 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#184936';
       ctx.font = 'bold 58px sans-serif';
-      ctx.fillText(title, 450, 325, 820);
-      ctx.font = '34px sans-serif';
-      ctx.fillText('微信付款 · 人工核实后发卡', 450, 395);
+      ctx.fillText(title, 450, 285, 820);
+      ctx.font = 'bold 36px sans-serif';
+      ctx.fillText('充值后可在 App 内订阅 ChatGPT Plus、Claude Pro', 450, 353, 830);
+      ctx.fillStyle = '#53695f';
+      ctx.font = '27px sans-serif';
+      ctx.fillText('以 App 内付款选项为准 · 微信付款，人工核实后发卡', 450, 412, 830);
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(qr.current, 225, 445, 450, 450);
       ctx.font = 'bold 38px sans-serif';
@@ -118,7 +121,7 @@ function ShareDialog({product, close}: {product?: Product; close: () => void}) {
         <button type="button" className="checkout-close" aria-label="关闭分享" onClick={close}><X size={18}/></button>
       </div>
       <QRCodeCanvas ref={qr} hidden value={shareURL('poster', product)} size={450} marginSize={4} level="M"/>
-      {poster && <img className="share-poster" src={poster} alt={title + '，扫码查看价格和库存'}/>}
+      {poster && <img className="share-poster" src={poster} alt={title + '。' + aiShareCopy + '扫码查看价格和库存'}/>}
       <p>保存海报发到微信，好友扫码即可选购。</p>
       <div className="share-actions">
         <button type="button" {...action('copy', copy)}><Link2 size={16}/>复制链接</button>
